@@ -1,39 +1,52 @@
-"""Job processor that invokes the accessify-agent."""
+"""Job processor that handles PDF processing with Convex and Blob integration."""
 
 import asyncio
 import json
+import shutil
 from pathlib import Path
-from typing import Optional
+from typing import Any
 
 from accessify_core import verify_accessibility
 
-from .manager import Job, JobManager, JobStatus, JobProgress, JobResult, JobError
+from .manager import QueuedJob, JobManager
+from ..convex_client import ConvexClient
+from ..blob_storage import BlobStorage
 
 
 async def process_job(
-    job: Job,
-    job_manager: JobManager,
+    queued_job: QueuedJob,
+    convex: ConvexClient,
+    blob_storage: BlobStorage,
     agent_path: Path,
     timeout_seconds: int = 600,
 ) -> None:
-    """Process a PDF accessibility job by invoking the agent.
+    """Process a PDF accessibility job.
+
+    This function:
+    1. Updates Convex status to "processing"
+    2. Runs the accessify-agent subprocess
+    3. Uploads the output PDF to Vercel Blob
+    4. Updates Convex with completion status and results
 
     Args:
-        job: The job to process.
-        job_manager: Job manager for status updates.
+        queued_job: Job info from the queue.
+        convex: Convex client for status updates.
+        blob_storage: Blob storage client for output upload.
         agent_path: Path to the accessify-agent directory.
-        timeout_seconds: Maximum time to wait for the agent.
+        timeout_seconds: Maximum processing time.
     """
+    job_id = queued_job.job_id
+
     try:
-        # Update progress
-        await job_manager.update_job_status(
-            job.run_id,
-            JobStatus.PROCESSING,
-            progress=JobProgress(
-                stage="agent",
-                message="Running accessibility agent...",
-            ),
-        )
+        # Update status to processing
+        await convex.mutation("jobs:startProcessing", {"jobId": job_id})
+
+        # Update progress: running agent
+        await convex.mutation("jobs:updateProgress", {
+            "jobId": job_id,
+            "stage": "agent",
+            "message": "Running accessibility agent...",
+        })
 
         # Run the agent as a subprocess
         proc = await asyncio.create_subprocess_exec(
@@ -41,8 +54,8 @@ async def process_job(
             "run",
             "python",
             "main.py",
-            job.input_path,
-            job.output_path,
+            queued_job.input_path,
+            queued_job.output_path,
             cwd=str(agent_path),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -62,54 +75,77 @@ async def process_job(
             error_msg = stderr.decode() if stderr else "Unknown error"
             raise RuntimeError(f"Agent failed with exit code {proc.returncode}: {error_msg}")
 
+        # Verify output exists
+        output_path = Path(queued_job.output_path)
+        if not output_path.exists():
+            raise RuntimeError("Agent did not produce output file")
+
+        # Update progress: uploading
+        await convex.mutation("jobs:updateProgress", {
+            "jobId": job_id,
+            "stage": "upload",
+            "message": "Uploading accessible PDF...",
+        })
+
+        # Upload output to Vercel Blob
+        blob_name = f"outputs/{job_id}/accessible.pdf"
+        output_url = await blob_storage.upload(output_path, blob_name)
+
         # Parse agent output for results
         agent_output = stdout.decode() if stdout else ""
         result = parse_agent_output(agent_output)
 
-        # Verify the output
-        if job.output_path and Path(job.output_path).exists():
-            verification = verify_accessibility(job.output_path)
-            result.verification = {
-                "marked": verification["marked"],
-                "struct_tree": verification["struct_tree"],
-                "has_mcids": verification["has_mcids"],
-                "has_nested_lists": verification["has_nested_lists"],
-                "has_table_structure": verification["has_table_structure"],
-                "has_alt_text": verification["has_alt_text"],
-                "has_tagged_links": verification["has_tagged_links"],
-                "outlines": verification["outlines"],
-                "lang": verification["lang"],
-                "title": verification["title"],
-            }
+        # Verify accessibility of the output
+        verification = verify_accessibility(queued_job.output_path)
+        result["verification"] = {
+            "marked": verification["marked"],
+            "structTree": verification["struct_tree"],
+            "hasMcids": verification["has_mcids"],
+            "hasNestedLists": verification["has_nested_lists"],
+            "hasTableStructure": verification["has_table_structure"],
+            "hasAltText": verification["has_alt_text"],
+            "hasTaggedLinks": verification["has_tagged_links"],
+            "outlines": verification["outlines"],
+            "lang": verification.get("lang"),
+            "title": verification.get("title"),
+        }
 
-        # Mark as completed
-        await job_manager.update_job_status(
-            job.run_id,
-            JobStatus.COMPLETED,
-            result=result,
-        )
+        # Mark as completed in Convex
+        await convex.mutation("jobs:complete", {
+            "jobId": job_id,
+            "outputUrl": output_url,
+            "result": result,
+        })
 
     except Exception as e:
-        await job_manager.update_job_status(
-            job.run_id,
-            JobStatus.FAILED,
-            error=JobError(
-                code="AGENT_ERROR",
-                message=str(e),
-            ),
-        )
+        # Mark as failed in Convex
+        await convex.mutation("jobs:fail", {
+            "jobId": job_id,
+            "code": type(e).__name__,
+            "message": str(e),
+        })
+
+    finally:
+        # Cleanup temp files
+        cleanup_job_files(queued_job)
 
 
-def parse_agent_output(output: str) -> JobResult:
+def parse_agent_output(output: str) -> dict[str, Any]:
     """Parse the agent's stdout output to extract results.
 
     Args:
         output: Agent stdout as a string.
 
     Returns:
-        JobResult with parsed information.
+        Dictionary with parsed result information.
     """
-    result = JobResult()
+    result: dict[str, Any] = {
+        "title": None,
+        "elementsProcessed": 0,
+        "mcidsCreated": 0,
+        "linksCreated": 0,
+        "bookmarksAdded": 0,
+    }
 
     # Try to find JSON output
     lines = output.strip().split("\n")
@@ -121,15 +157,15 @@ def parse_agent_output(output: str) -> JobResult:
             try:
                 data = json.loads(line)
                 if "title" in data:
-                    result.title = data.get("title")
+                    result["title"] = data.get("title")
                 if "elements_processed" in data:
-                    result.elements_processed = data.get("elements_processed", 0)
+                    result["elementsProcessed"] = data.get("elements_processed", 0)
                 if "mcids_created" in data:
-                    result.mcids_created = data.get("mcids_created", 0)
+                    result["mcidsCreated"] = data.get("mcids_created", 0)
                 if "links_created" in data:
-                    result.links_created = data.get("links_created", 0)
+                    result["linksCreated"] = data.get("links_created", 0)
                 if "bookmarks_added" in data:
-                    result.bookmarks_added = data.get("bookmarks_added", 0)
+                    result["bookmarksAdded"] = data.get("bookmarks_added", 0)
                 continue
             except json.JSONDecodeError:
                 pass
@@ -141,33 +177,67 @@ def parse_agent_output(output: str) -> JobResult:
             value = value.strip()
 
             if "title" in key:
-                result.title = value
+                result["title"] = value
             elif "elements" in key and "processed" in key:
                 try:
-                    result.elements_processed = int(value)
+                    result["elementsProcessed"] = int(value)
                 except ValueError:
                     pass
             elif "mcid" in key:
                 try:
-                    result.mcids_created = int(value)
+                    result["mcidsCreated"] = int(value)
                 except ValueError:
                     pass
 
     return result
 
 
-def create_processor(job_manager: JobManager, agent_path: Path, timeout_seconds: int = 600):
+def cleanup_job_files(queued_job: QueuedJob) -> None:
+    """Clean up temporary files for a job.
+
+    Args:
+        queued_job: The job whose files should be cleaned up.
+    """
+    try:
+        input_path = Path(queued_job.input_path)
+        if input_path.exists():
+            # Remove the job's input directory
+            job_dir = input_path.parent
+            shutil.rmtree(job_dir, ignore_errors=True)
+
+        output_path = Path(queued_job.output_path)
+        if output_path.exists():
+            # Remove the job's output directory
+            job_dir = output_path.parent
+            shutil.rmtree(job_dir, ignore_errors=True)
+    except Exception:
+        pass  # Ignore cleanup errors
+
+
+def create_processor(
+    convex: ConvexClient,
+    blob_storage: BlobStorage,
+    agent_path: Path,
+    timeout_seconds: int = 600,
+):
     """Create a processor callback for the job manager.
 
     Args:
-        job_manager: The job manager instance.
+        convex: Convex client for status updates.
+        blob_storage: Blob storage client for output upload.
         agent_path: Path to the accessify-agent directory.
         timeout_seconds: Maximum time to wait for the agent.
 
     Returns:
         Async callback function for processing jobs.
     """
-    async def processor(job: Job) -> None:
-        await process_job(job, job_manager, agent_path, timeout_seconds)
+    async def processor(queued_job: QueuedJob) -> None:
+        await process_job(
+            queued_job,
+            convex,
+            blob_storage,
+            agent_path,
+            timeout_seconds,
+        )
 
     return processor

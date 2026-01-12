@@ -1,5 +1,5 @@
 """Storage module for file management."""
 
-from .filesystem import FileStorage
+from .filesystem import TempStorage
 
-__all__ = ["FileStorage"]
+__all__ = ["TempStorage"]

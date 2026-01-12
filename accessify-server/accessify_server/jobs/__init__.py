@@ -1,5 +1,5 @@
 """Job management module."""
 
-from .manager import JobManager, Job, JobStatus
+from .manager import JobManager, QueuedJob
 
-__all__ = ["JobManager", "Job", "JobStatus"]
+__all__ = ["JobManager", "QueuedJob"]
