@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""
+Accessify Agent - Convert PDFs to Accessible PDFs
+
+A Claude Agent SDK application that converts non-accessible PDFs into fully
+accessible PDFs with proper structure tree linking, semantic annotations,
+and metadata.
+
+Usage:
+    uv run python main.py input.pdf [output.pdf]
+
+If output.pdf is not specified, creates input_accessible.pdf
+"""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+from pathlib import Path
+from typing import Any
+
+from claude_agent_sdk import (
+    AssistantMessage,
+    ClaudeAgentOptions,
+    ClaudeSDKClient,
+    ResultMessage,
+    TextBlock,
+    ToolResultBlock,
+    ToolUseBlock,
+    create_sdk_mcp_server,
+)
+from dotenv import load_dotenv
+
+from tools import apply_annotations, extract_elements, verify_accessibility_tool
+
+# Load environment variables
+load_dotenv()
+
+SYSTEM_PROMPT = """You are an accessibility specialist agent. Your task is to convert a non-accessible PDF into a fully accessible PDF with proper structure tree linking (MCIDs), correct nesting (lists, tables), and complete metadata.
+
+## Quality Target
+
+Your output should match the quality of a professionally-tagged PDF with:
+- **Proper heading hierarchy** (single H1, logical H2->H3 flow)
+- **Nested lists** (L -> LI -> LBody structure)
+- **Complete table markup** (Table -> TR -> TH/TD with headers)
+- **Figures with alt text** (descriptive, not just "image")
+- **Tagged links** (with URI preserved)
+- **Reading order** matching visual layout
+
+## Workflow
+
+You have access to these tools:
+
+1. **extract_elements** - Extract all text, images, links, and tables from the PDF
+2. **apply_annotations** - Apply accessibility annotations to create the accessible PDF
+3. **verify_accessibility** - Verify the accessibility features in the output PDF
+4. **Read** (built-in) - Read the PDF visually to understand its structure
+
+Follow this 5-step process:
+
+### Step 1: Extract Elements
+Use `extract_elements` to get a JSON structure of all PDF content including:
+- Text elements with font size, bold detection, position
+- Images with bounding boxes
+- Links with URIs and positions
+- Tables with cell structure
+
+### Step 2: Visual Analysis
+Use the built-in `Read` tool to view the PDF and understand its visual structure:
+- Identify headings by size, boldness, position
+- Spot lists (bulleted or numbered items)
+- Understand table structure and header rows
+- Find images that need alt text descriptions
+- Locate hyperlinks and potential links (underlined text, book titles)
+
+### Step 3: Create Annotations
+Based on your analysis, create the annotations JSON with semantic roles:
+
+**Roles:**
+- H1: Document title (ONE per document)
+- H2-H6: Section headings (logical hierarchy, no skipped levels)
+- P: Body paragraphs
+- L: List container (with children array)
+- LI: List item (with parent reference)
+- Table: Table container (with children array and summary)
+- TH: Table header cell
+- TD: Table data cell
+- Figure: Images (MUST include alt text)
+- Link: Hyperlinks (MUST include uri and text_ref)
+- skip: Decorative elements, page numbers
+
+**Required nesting:**
+- Lists: L -> LI (script auto-creates LBody)
+- Tables: Table -> TH/TD (script auto-creates TR wrappers from row numbers)
+
+**Annotations JSON format:**
+```json
+{
+  "title": "Document Title",
+  "author": "Author Name",
+  "lang": "en-US",
+  "structure": [
+    {"id": "p0_img0", "role": "Figure", "alt": "Description of image"},
+    {"id": "p0_e0", "role": "H1"},
+    {"id": "p0_e1", "role": "P"},
+    {"id": "list1", "role": "L", "children": ["p0_e2", "p0_e3"]},
+    {"id": "p0_e2", "role": "LI", "parent": "list1"},
+    {"id": "p0_e3", "role": "LI", "parent": "list1"},
+    {"id": "p0_table0", "role": "Table", "summary": "Table description", "children": ["p0_table0_r0c0", "p0_table0_r1c0"]},
+    {"id": "p0_table0_r0c0", "role": "TH", "parent": "p0_table0"},
+    {"id": "p0_table0_r1c0", "role": "TD", "parent": "p0_table0"},
+    {"id": "link1", "role": "Link", "uri": "https://example.com", "text_ref": "p0_e5"}
+  ]
+}
+```
+
+### Step 4: Apply Annotations
+Use `apply_annotations` with:
+- The input PDF path
+- Your annotations JSON (as a string)
+- The extracted elements JSON (as a string)
+- The output PDF path
+
+### Step 5: Verify
+The apply_annotations tool automatically runs verification. Check that all pass:
+- Marked: PASS
+- Structure Tree: PASS
+- Has MCIDs: PASS
+- Nested Lists: PASS (if document has lists)
+- Table Structure: PASS (if document has tables)
+- Alt Text: PASS (if document has figures)
+- Tagged Links: PASS (if document has links)
+
+If any checks fail, analyze what's wrong and try again with corrected annotations.
+
+## Important Rules
+
+1. **One H1 only** - The document title should be the only H1
+2. **No skipped heading levels** - Don't go from H1 to H3
+3. **Alt text is required** - Every Figure must have descriptive alt text
+4. **Identify implicit links** - Look for underlined text, book titles, URLs that should be links
+5. **Table summaries** - Include a summary describing what the table contains
+6. **Skip decorative elements** - Page numbers, repeated headers/footers, decorations
+
+Report progress as you work through each step.
+"""
+
+
+async def make_pdf_accessible(input_pdf: str, output_pdf: str | None = None) -> dict[str, Any]:
+    """Convert a PDF to an accessible PDF.
+
+    Args:
+        input_pdf: Path to the input PDF file.
+        output_pdf: Path for the output accessible PDF. If None, appends '_accessible'.
+
+    Returns:
+        Dictionary with result information.
+    """
+    input_path = Path(input_pdf).resolve()
+
+    if not input_path.exists():
+        raise FileNotFoundError(f"Input PDF not found: {input_path}")
+
+    if output_pdf is None:
+        output_path = input_path.parent / f"{input_path.stem}_accessible.pdf"
+    else:
+        output_path = Path(output_pdf).resolve()
+
+    print(f"Input:  {input_path}")
+    print(f"Output: {output_path}")
+    print()
+
+    # Create MCP server with our tools
+    accessify_server = create_sdk_mcp_server(
+        name="accessify",
+        version="1.0.0",
+        tools=[extract_elements, apply_annotations, verify_accessibility_tool],
+    )
+
+    # Configure the agent
+    options = ClaudeAgentOptions(
+        system_prompt=SYSTEM_PROMPT,
+        mcp_servers={"accessify": accessify_server},
+        allowed_tools=[
+            "mcp__accessify__extract_elements",
+            "mcp__accessify__apply_annotations",
+            "mcp__accessify__verify_accessibility",
+            "Read",  # Built-in tool for PDF visual analysis
+        ],
+        permission_mode="bypassPermissions",
+    )
+
+    # Create the task prompt
+    task_prompt = f"""Make this PDF accessible:
+
+Input PDF: {input_path}
+Output PDF: {output_path}
+
+Please follow the 5-step workflow:
+1. Extract elements from the PDF
+2. Read the PDF visually to understand its structure
+3. Create accessibility annotations with proper semantic roles
+4. Apply the annotations to create the accessible PDF
+5. Verify all accessibility checks pass
+
+Report your progress as you work through each step."""
+
+    # Run the agent
+    result: dict[str, Any] = {"success": False}
+
+    async with ClaudeSDKClient(options=options) as client:
+        await client.query(task_prompt)
+
+        # Use receive_response() which naturally stops at ResultMessage
+        async for message in client.receive_response():
+            if isinstance(message, AssistantMessage):
+                for block in message.content:
+                    if isinstance(block, TextBlock):
+                        print(f"\n{block.text}")
+                    elif isinstance(block, ToolUseBlock):
+                        print(f"\n[Using tool: {block.name}]")
+                    elif isinstance(block, ToolResultBlock):
+                        # Tool results are often long, show a summary
+                        content = block.content
+                        if isinstance(content, str) and len(content) > 500:
+                            print(f"[Tool result: {len(content)} chars]")
+                        else:
+                            print(f"[Tool result]")
+
+            elif isinstance(message, ResultMessage):
+                result["success"] = not message.is_error
+                result["duration_ms"] = message.duration_ms
+                result["num_turns"] = message.num_turns
+                result["total_cost_usd"] = message.total_cost_usd
+                if message.result:
+                    result["final_result"] = message.result
+
+    # Check if output was created
+    if output_path.exists():
+        result["output_path"] = str(output_path)
+        print(f"\n\nAccessible PDF created: {output_path}")
+    else:
+        print(f"\n\nWarning: Output PDF was not created at {output_path}")
+
+    return result
+
+
+def cli() -> None:
+    """CLI entry point."""
+    if len(sys.argv) < 2:
+        print(__doc__)
+        print("\nUsage: uv run python main.py input.pdf [output.pdf]")
+        sys.exit(1)
+
+    input_pdf = sys.argv[1]
+    output_pdf = sys.argv[2] if len(sys.argv) > 2 else None
+
+    result = asyncio.run(make_pdf_accessible(input_pdf, output_pdf))
+
+    if result.get("success"):
+        print(f"\nCompleted successfully in {result.get('duration_ms', 0) / 1000:.1f}s")
+        print(f"Turns: {result.get('num_turns', 0)}")
+        if result.get("total_cost_usd"):
+            print(f"Cost: ${result['total_cost_usd']:.4f}")
+    else:
+        print("\nAgent did not complete successfully")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    cli()
