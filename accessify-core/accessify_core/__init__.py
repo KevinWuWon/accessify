@@ -26,6 +26,18 @@ from .verification import (
     verify_accessibility,
 )
 
+from .checks import (
+    check_document,
+    check_page_content,
+    check_forms,
+    check_alternate_text,
+    check_tables,
+    check_lists,
+    check_headings,
+    check_reading_order,
+    run_all_checks,
+)
+
 __all__ = [
     # Extraction
     "TextElement",
@@ -42,6 +54,16 @@ __all__ = [
     "apply_accessibility",
     # Verification
     "verify_accessibility",
+    # Checks
+    "check_document",
+    "check_page_content",
+    "check_forms",
+    "check_alternate_text",
+    "check_tables",
+    "check_lists",
+    "check_headings",
+    "check_reading_order",
+    "run_all_checks",
 ]
 
 __version__ = "0.1.0"
