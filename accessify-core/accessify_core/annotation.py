@@ -662,7 +662,7 @@ def build_structure_tree(pdf: Pdf, elements: List[AnnotatedElement]) -> None:
     # Set document children
     doc_elem["/K"] = Array(top_level_refs)
 
-    # Build ParentTree for reverse MCID lookup
+    # Build ParentTree for reverse MCID and annotation lookup
     elements_by_page: Dict[int, List[AnnotatedElement]] = {}
     for elem in elements:
         if elem.mcid is not None:
@@ -681,6 +681,18 @@ def build_structure_tree(pdf: Pdf, elements: List[AnnotatedElement]) -> None:
 
         parent_tree_nums.append(page_idx)
         parent_tree_nums.append(page_struct_refs)
+
+    # Add StructParent entries for link annotations
+    # StructParent values start after the highest page index
+    struct_parent_counter = max(elements_by_page.keys()) + 1 if elements_by_page else 0
+    for elem in elements:
+        if elem.role == "Link" and elem.link_annot_ref is not None and elem.id in struct_elem_refs:
+            # Set StructParent on the annotation
+            elem.link_annot_ref["/StructParent"] = struct_parent_counter
+            # Add mapping from StructParent to structure element
+            parent_tree_nums.append(struct_parent_counter)
+            parent_tree_nums.append(struct_elem_refs[elem.id])
+            struct_parent_counter += 1
 
     parent_tree = Dictionary({
         "/Nums": parent_tree_nums,
