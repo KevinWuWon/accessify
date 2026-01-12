@@ -444,6 +444,11 @@ def build_structure_tree(pdf: Pdf, elements: List[AnnotatedElement]) -> None:
         if elem.role == "Figure" and elem.alt:
             struct_elem["/Alt"] = String(elem.alt)
 
+        # Add alt text for links (use link text as alt)
+        if elem.role == "Link":
+            alt_text = elem.text or elem.uri or "Link"
+            struct_elem["/Alt"] = String(alt_text)
+
         # Add summary for tables
         if elem.role == "Table" and elem.summary:
             struct_elem["/Summary"] = String(elem.summary)

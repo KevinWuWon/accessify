@@ -1,5 +1,0 @@
-pikepdf>=9.0.0
-pdfplumber>=0.11.0
-
-[dev]
-pyright>=1.1.0
