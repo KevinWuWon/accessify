@@ -240,6 +240,23 @@ def inject_mcids_into_page(pdf: Pdf, page_idx: int, elements: List[AnnotatedElem
             element.mcid = current_mcid
             current_mcid += 1
 
+    # Track which text indices are tagged
+    tagged_text_indices = set()
+    for instr_idx, _, _ in insertions:
+        tagged_text_indices.add(instr_idx)
+
+    # Tag remaining text operators as Artifacts
+    artifact_bdc = ContentStreamInstruction(
+        [Name("/Artifact"), Dictionary()],
+        Operator("BDC")
+    )
+    artifact_emc = ContentStreamInstruction([], Operator("EMC"))
+
+    for text_idx in text_indices:
+        if text_idx not in tagged_text_indices:
+            insertions.append((text_idx, 'before', artifact_bdc))
+            insertions.append((text_idx, 'after', artifact_emc))
+
     # Apply insertions in reverse order
     insertions.sort(key=lambda x: (x[0], 0 if x[1] == 'after' else 1), reverse=True)
 
