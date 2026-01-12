@@ -769,6 +769,10 @@ def apply_accessibility(
         bookmark_count = add_bookmarks(pdf, elements)
         add_metadata(pdf, title, author, lang)
 
+        # Set tab order to structure order on all pages for accessibility
+        for page in pdf.pages:
+            page["/Tabs"] = Name("/S")
+
         pdf.save(output_path)
 
     return {
