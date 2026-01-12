@@ -700,6 +700,11 @@ def add_metadata(pdf: Pdf, title: str, author: Optional[str], lang: str) -> None
         root["/MarkInfo"] = Dictionary()
     root["/MarkInfo"]["/Marked"] = True
 
+    # Set ViewerPreferences to display document title in title bar
+    if "/ViewerPreferences" not in root:
+        root["/ViewerPreferences"] = Dictionary()
+    root["/ViewerPreferences"]["/DisplayDocTitle"] = True
+
     with pdf.open_metadata() as meta:
         meta["dc:title"] = title
         if author:

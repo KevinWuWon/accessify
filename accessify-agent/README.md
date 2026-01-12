@@ -47,6 +47,15 @@ uv run python main.py input.pdf [output.pdf]
 
 If `output.pdf` is not specified, creates `input_accessible.pdf`.
 
+## Updating Local Dependencies
+
+If you've modified `accessify-core`, you must reinstall it in this project's virtualenv:
+
+```bash
+cd accessify-check-cli
+uv pip install -e ../accessify-core
+```
+
 ## How It Works
 
 The agent follows a 5-step workflow:
