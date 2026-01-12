@@ -6,7 +6,9 @@ A Claude Agent SDK application that evaluates PDF accessibility and generates
 a detailed markdown report.
 
 Usage:
-    uv run python main.py input.pdf report.md
+    uv run python main.py input.pdf > report.md
+    
+Agent progress is written to stderr, report to stdout.
 """
 
 from __future__ import annotations
@@ -50,7 +52,7 @@ SYSTEM_PROMPT = """You are a PDF accessibility evaluation specialist. Your task 
 1. Use the checking tools to gather accessibility data
 2. Use the Read tool to visually examine the PDF for items requiring manual check
 3. Generate the accessibility report in the exact format specified below
-4. Write the report to the output file using the Write tool
+4. Return the complete report as your final message (do NOT use Write tool)
 
 ## Report Format
 
@@ -161,39 +163,34 @@ Use one of these status values for each rule:
 - `check_pdf_reading_order` - Reading order check
 - `check_pdf_all` - Run all checks at once (useful for quick overview)
 - `Read` - Built-in tool to visually examine the PDF
-- `Write` - Built-in tool to write the markdown report to file
 
 ## Workflow
 
 1. Call `check_pdf_all` to get an overview of all checks
 2. Optionally call individual check tools if you need more detail
 3. Use `Read` to visually examine the PDF for manual check items like color contrast
-4. Generate the complete markdown report
-5. Use `Write` to save the report to the output file path
+4. Generate and return the complete markdown report as your final message
 
-Report your findings as you work through the checks.
+IMPORTANT: Do NOT use the Write tool. Return the report directly as text.
 """
 
 
-async def check_pdf_accessibility(input_pdf: str, output_md: str) -> dict[str, Any]:
+async def check_pdf_accessibility(input_pdf: str) -> dict[str, Any]:
     """Evaluate PDF accessibility and generate a markdown report.
 
     Args:
         input_pdf: Path to the input PDF file.
-        output_md: Path for the output markdown report.
 
     Returns:
-        Dictionary with result information.
+        Dictionary with result information including the report.
     """
     input_path = Path(input_pdf).resolve()
-    output_path = Path(output_md).resolve()
 
     if not input_path.exists():
         raise FileNotFoundError(f"Input PDF not found: {input_path}")
 
-    print(f"Input PDF:  {input_path}")
-    print(f"Output:     {output_path}")
-    print()
+    print(f"Input PDF:  {input_path}", file=sys.stderr)
+    print(file=sys.stderr)
 
     # Create MCP server with our tools
     check_server = create_sdk_mcp_server(
@@ -227,7 +224,6 @@ async def check_pdf_accessibility(input_pdf: str, output_md: str) -> dict[str, A
             "mcp__accessify-check__check_pdf_reading_order",
             "mcp__accessify-check__check_pdf_all",
             "Read",
-            "Write",
         ],
         permission_mode="bypassPermissions",
     )
@@ -236,18 +232,17 @@ async def check_pdf_accessibility(input_pdf: str, output_md: str) -> dict[str, A
     task_prompt = f"""Evaluate the accessibility of this PDF and generate a markdown report:
 
 Input PDF: {input_path}
-Output report: {output_path}
 
 Please:
 1. Run the accessibility checks on the PDF
 2. Visually examine the PDF to verify manual check items
-3. Generate a complete accessibility report in the specified format
-4. Write the report to the output file
+3. Generate and return the complete accessibility report in the specified format
 
-Report your progress as you work through each step."""
+Return only the markdown report as your final message, with no additional commentary."""
 
     # Run the agent
-    result: dict[str, Any] = {"success": False}
+    result: dict[str, Any] = {"success": False, "report": ""}
+    last_text_block = ""
 
     async with ClaudeSDKClient(options=options) as client:
         await client.query(task_prompt)
@@ -256,15 +251,17 @@ Report your progress as you work through each step."""
             if isinstance(message, AssistantMessage):
                 for block in message.content:
                     if isinstance(block, TextBlock):
-                        print(f"\n{block.text}")
+                        # Keep track of last text block for final report
+                        last_text_block = block.text
+                        print(f"\n{block.text}", file=sys.stderr)
                     elif isinstance(block, ToolUseBlock):
-                        print(f"\n[Using tool: {block.name}]")
+                        print(f"\n[Using tool: {block.name}]", file=sys.stderr)
                     elif isinstance(block, ToolResultBlock):
                         content = block.content
                         if isinstance(content, str) and len(content) > 500:
-                            print(f"[Tool result: {len(content)} chars]")
+                            print(f"[Tool result: {len(content)} chars]", file=sys.stderr)
                         else:
-                            print("[Tool result]")
+                            print("[Tool result]", file=sys.stderr)
 
             elif isinstance(message, ResultMessage):
                 result["success"] = not message.is_error
@@ -272,37 +269,35 @@ Report your progress as you work through each step."""
                 result["num_turns"] = message.num_turns
                 result["total_cost_usd"] = message.total_cost_usd
                 if message.result:
-                    result["final_result"] = message.result
-
-    # Check if output was created
-    if output_path.exists():
-        result["output_path"] = str(output_path)
-        print(f"\n\nAccessibility report created: {output_path}")
-    else:
-        print(f"\n\nWarning: Report was not created at {output_path}")
+                    result["report"] = message.result
+                elif last_text_block:
+                    result["report"] = last_text_block
 
     return result
 
 
 def cli() -> None:
     """CLI entry point."""
-    if len(sys.argv) < 3:
-        print(__doc__)
-        print("\nUsage: uv run python main.py input.pdf report.md")
+    if len(sys.argv) < 2:
+        print(__doc__, file=sys.stderr)
+        print("\nUsage: uv run python main.py input.pdf > report.md", file=sys.stderr)
         sys.exit(1)
 
     input_pdf = sys.argv[1]
-    output_md = sys.argv[2]
 
-    result = asyncio.run(check_pdf_accessibility(input_pdf, output_md))
+    result = asyncio.run(check_pdf_accessibility(input_pdf))
 
     if result.get("success"):
-        print(f"\nCompleted successfully in {result.get('duration_ms', 0) / 1000:.1f}s")
-        print(f"Turns: {result.get('num_turns', 0)}")
+        print(f"\nCompleted successfully in {result.get('duration_ms', 0) / 1000:.1f}s", file=sys.stderr)
+        print(f"Turns: {result.get('num_turns', 0)}", file=sys.stderr)
         if result.get("total_cost_usd"):
-            print(f"Cost: ${result['total_cost_usd']:.4f}")
+            print(f"Cost: ${result['total_cost_usd']:.4f}", file=sys.stderr)
+        
+        # Output report to stdout
+        if result.get("report"):
+            print(result["report"])
     else:
-        print("\nAgent did not complete successfully")
+        print("\nAgent did not complete successfully", file=sys.stderr)
         sys.exit(1)
 
 
