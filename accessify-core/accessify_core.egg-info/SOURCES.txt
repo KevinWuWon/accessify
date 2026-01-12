@@ -1,0 +1,10 @@
+pyproject.toml
+accessify_core/__init__.py
+accessify_core/annotation.py
+accessify_core/extraction.py
+accessify_core/verification.py
+accessify_core.egg-info/PKG-INFO
+accessify_core.egg-info/SOURCES.txt
+accessify_core.egg-info/dependency_links.txt
+accessify_core.egg-info/requires.txt
+accessify_core.egg-info/top_level.txt

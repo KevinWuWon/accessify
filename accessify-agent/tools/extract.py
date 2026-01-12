@@ -8,7 +8,7 @@ from typing import Any
 
 from claude_agent_sdk import tool
 
-from .extract_for_annotation import extract_for_annotation
+from accessify_core import extract_for_annotation
 
 
 @tool(

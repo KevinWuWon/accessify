@@ -9,7 +9,7 @@ from typing import Any
 
 from claude_agent_sdk import tool
 
-from .apply_accessibility_annotations import apply_accessibility, verify_accessibility
+from accessify_core import apply_accessibility, verify_accessibility
 
 
 @tool(

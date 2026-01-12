@@ -1,21 +1,16 @@
 [project]
-name = "accessify-agent"
+name = "accessify-core"
 version = "0.1.0"
-description = "Claude Agent SDK application that converts PDFs to accessible PDFs"
+description = "Core PDF accessibility processing library"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "claude-agent-sdk>=0.1.19",
     "pikepdf>=9.0.0",
     "pdfplumber>=0.11.0",
-    "python-dotenv>=1.0.0",
 ]
 
 [project.optional-dependencies]
 dev = ["pyright>=1.1.0"]
-
-[project.scripts]
-accessify = "main:cli"
 
 [tool.pyright]
 pythonVersion = "3.10"
