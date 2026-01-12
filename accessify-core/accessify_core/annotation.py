@@ -257,8 +257,10 @@ def inject_mcids_into_page(pdf: Pdf, page_idx: int, elements: List[AnnotatedElem
             insertions.append((text_idx, 'before', artifact_bdc))
             insertions.append((text_idx, 'after', artifact_emc))
 
-    # Apply insertions in reverse order
-    insertions.sort(key=lambda x: (x[0], 0 if x[1] == 'after' else 1), reverse=True)
+    # Apply insertions in reverse order of index
+    # For the same index, process 'after' first, then 'before'
+    # This ensures: BDC inserted before text op, EMC inserted after
+    insertions.sort(key=lambda x: (x[0], 1 if x[1] == 'after' else 0), reverse=True)
 
     for idx, position, instruction in insertions:
         if position == 'before':
