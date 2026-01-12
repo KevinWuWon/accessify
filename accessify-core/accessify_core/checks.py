@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 import pikepdf
-from pikepdf import Pdf
+from pikepdf import Pdf, parse_content_stream
 
 
 def check_document(filepath: str) -> dict[str, Any]:
@@ -116,6 +116,68 @@ def check_document(filepath: str) -> dict[str, Any]:
     return {"results": results, "details": details}
 
 
+def _check_tagged_content_coverage(pdf: Pdf) -> dict[str, Any]:
+    """Verify all text content is inside marked content blocks (BDC/EMC).
+
+    PDF accessibility requires that every content operator be wrapped in either:
+    - A tagged marked content block (BDC with MCID...EMC)
+    - An artifact block (/Artifact BDC...EMC)
+
+    Returns dict with total_text_ops, tagged_text_ops, untagged_text_ops,
+    artifact_ops, and pages_with_issues.
+    """
+    TEXT_OPERATORS = {"Tj", "TJ", "'", '"'}
+
+    total_text_ops = 0
+    tagged_text_ops = 0
+    untagged_text_ops = 0
+    artifact_ops = 0
+    pages_with_issues: list[int] = []
+
+    for page_num, page in enumerate(pdf.pages):
+        page_untagged = 0
+        marked_depth = 0  # Track BDC/EMC nesting
+        in_artifact = False
+
+        try:
+            instructions = parse_content_stream(page)
+            for instruction in instructions:
+                op = str(instruction.operator)
+
+                if op == "BDC" or op == "BMC":
+                    marked_depth += 1
+                    # Check if this is an artifact
+                    if instruction.operands and str(instruction.operands[0]) == "/Artifact":
+                        in_artifact = True
+                elif op == "EMC":
+                    marked_depth = max(0, marked_depth - 1)
+                    if marked_depth == 0:
+                        in_artifact = False
+                elif op in TEXT_OPERATORS:
+                    total_text_ops += 1
+                    if marked_depth > 0:
+                        if in_artifact:
+                            artifact_ops += 1
+                        else:
+                            tagged_text_ops += 1
+                    else:
+                        untagged_text_ops += 1
+                        page_untagged += 1
+        except Exception:
+            pass  # Skip pages that can't be parsed
+
+        if page_untagged > 0:
+            pages_with_issues.append(page_num + 1)
+
+    return {
+        "total_text_ops": total_text_ops,
+        "tagged_text_ops": tagged_text_ops,
+        "untagged_text_ops": untagged_text_ops,
+        "artifact_ops": artifact_ops,
+        "pages_with_issues": pages_with_issues,
+    }
+
+
 def check_page_content(filepath: str) -> dict[str, Any]:
     """Check page content accessibility.
 
@@ -145,9 +207,17 @@ def check_page_content(filepath: str) -> dict[str, Any]:
         if struct_tree:
             has_parent_tree = "/ParentTree" in struct_tree
 
-        # Tagged content - check ParentTree exists
-        results["tagged_content"] = "Passed" if has_parent_tree else "Failed"
+        # Tagged content - verify all text is inside marked content blocks
+        coverage = _check_tagged_content_coverage(pdf)
         details["has_parent_tree"] = has_parent_tree
+        details["tagged_content_coverage"] = coverage
+
+        if coverage["untagged_text_ops"] == 0 and coverage["total_text_ops"] > 0:
+            results["tagged_content"] = "Passed"
+        elif coverage["total_text_ops"] == 0:
+            results["tagged_content"] = "Needs manual check"  # No text found
+        else:
+            results["tagged_content"] = "Failed"
 
         # Tagged annotations - check each page's annotations
         all_annotations_tagged = True
