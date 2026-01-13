@@ -456,7 +456,24 @@
         .overlay-label.figure { background: var(--tag-figure); color: white; }
         .overlay-label.heading { background: var(--tag-heading); color: white; }
         .overlay-label.table { background: var(--tag-table); color: white; }
+        .overlay-label.mcid { background: var(--tag-paragraph); color: white; opacity: 0.8; }
         .overlay-label.other { background: var(--tag-other); color: white; }
+
+        .hover-rectangle {
+            position: absolute;
+            border: 2px solid;
+            background: rgba(255, 255, 255, 0.1);
+            pointer-events: none;
+            z-index: 99;
+            transition: all 0.1s ease;
+        }
+
+        .hover-rectangle.link { border-color: var(--tag-link); }
+        .hover-rectangle.figure { border-color: var(--tag-figure); }
+        .hover-rectangle.heading { border-color: var(--tag-heading); }
+        .hover-rectangle.table { border-color: var(--tag-table); }
+        .hover-rectangle.mcid { border-color: var(--tag-paragraph); }
+        .hover-rectangle.other { border-color: var(--tag-other); }
 
         /* Empty State */
         .empty-state {
@@ -602,9 +619,22 @@
                                     :class="label.type"
                                     :style="label.style"
                                     :title="label.title"
+                                    @mouseenter="hoveredLabel = label"
+                                    @mouseleave="hoveredLabel = null"
                                 >
                                     {{ label.text }}
                                 </div>
+                                <div
+                                    v-if="hoveredLabel && hoveredLabel.rect"
+                                    class="hover-rectangle"
+                                    :class="hoveredLabel.type"
+                                    :style="{
+                                        top: hoveredLabel.rect.top + 'px',
+                                        left: hoveredLabel.rect.left + 'px',
+                                        width: hoveredLabel.rect.width + 'px',
+                                        height: hoveredLabel.rect.height + 'px'
+                                    }"
+                                ></div>
                             </div>
                         </div>
                     </div>
@@ -739,6 +769,43 @@
             `
         };
 
+        // Helper function to map MCIDs to structure tree elements
+        function buildMcidMap(structTree) {
+            const mcidMap = {};
+
+            function traverse(node) {
+                if (!node) return;
+
+                // Check if this node has MCIDs
+                if (node.mcids && Array.isArray(node.mcids)) {
+                    for (const mcid of node.mcids) {
+                        mcidMap[mcid] = {
+                            tag: node.tag,
+                            title: node.title,
+                            alt: node.alt,
+                            actualText: node.actualText,
+                            page: node.page
+                        };
+                    }
+                }
+
+                // Recursively traverse children
+                if (node.children && Array.isArray(node.children)) {
+                    for (const child of node.children) {
+                        traverse(child);
+                    }
+                }
+            }
+
+            if (Array.isArray(structTree)) {
+                for (const root of structTree) {
+                    traverse(root);
+                }
+            }
+
+            return mcidMap;
+        }
+
         // Main App
         const app = createApp({
             components: { TreeNode, BookmarkNode },
@@ -750,9 +817,13 @@
                 const pdfCanvas = ref(null);
                 const pageWrapper = ref(null);
                 const currentPageInfo = ref(null);
+                const hoveredLabel = ref(null);
 
                 // Store PDF.js objects outside Vue reactivity to avoid conflicts
                 let pdfDoc = null;
+
+                // Build MCID to structure element mapping
+                const mcidMap = buildMcidMap(data.value.structureTree);
 
                 // Labels for overlay
                 const pageLabels = computed(() => {
@@ -769,6 +840,8 @@
                         const [x0, y0, x1, y1] = annot.rect;
                         const top = pageHeight - (y1 * scale);
                         const left = x0 * scale;
+                        const width = (x1 - x0) * scale;
+                        const height = (y1 - y0) * scale;
 
                         let type = 'other';
                         if (annot.subtype === 'Link') type = 'link';
@@ -780,7 +853,8 @@
                             style: {
                                 top: top + 'px',
                                 left: left + 'px'
-                            }
+                            },
+                            rect: { top, left, width, height }
                         });
                     }
 
@@ -791,6 +865,8 @@
                         // pdfplumber uses top-left origin already
                         const top = img.rect[1] * scale;
                         const left = img.rect[0] * scale;
+                        const width = (img.rect[2] - img.rect[0]) * scale;
+                        const height = (img.rect[3] - img.rect[1]) * scale;
 
                         labels.push({
                             type: 'figure',
@@ -799,7 +875,36 @@
                             style: {
                                 top: top + 'px',
                                 left: left + 'px'
-                            }
+                            },
+                            rect: { top, left, width, height }
+                        });
+                    }
+
+                    // MCIDs (marked content from structure tree)
+                    const pageMcids = data.value.mcidPositions?.[overlayPage.value] || [];
+                    for (const mcidInfo of pageMcids) {
+                        if (!mcidInfo.rect) continue;
+
+                        const [x0, y0, x1, y1] = mcidInfo.rect;
+                        // pdfplumber coordinates - top-left origin
+                        const top = y0 * scale;
+                        const left = x0 * scale;
+                        const width = (x1 - x0) * scale;
+                        const height = (y1 - y0) * scale;
+
+                        // Look up structure element info
+                        const structInfo = mcidMap[mcidInfo.mcid] || {};
+                        const tag = structInfo.tag || 'Content';
+
+                        labels.push({
+                            type: 'mcid',
+                            text: tag,
+                            title: `MCID ${mcidInfo.mcid}: ${mcidInfo.text || ''}${structInfo.alt ? '\nAlt: ' + structInfo.alt : ''}`,
+                            style: {
+                                top: top + 'px',
+                                left: left + 'px'
+                            },
+                            rect: { top, left, width, height }
                         });
                     }
 
@@ -879,7 +984,8 @@
                     overlayScale,
                     pdfCanvas,
                     pageWrapper,
-                    pageLabels
+                    pageLabels,
+                    hoveredLabel
                 };
             }
         });

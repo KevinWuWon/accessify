@@ -376,6 +376,80 @@ def extract_metadata(pdf: pikepdf.Pdf) -> dict:
     return metadata
 
 
+def extract_mcid_positions(pdf: pikepdf.Pdf, pdf_path: str) -> dict[int, list[dict]]:
+    """Extract positions of marked content (MCID) from pdfplumber's char data.
+
+    pdfplumber already parses content streams and provides MCID on each character.
+    We simply group characters by MCID and compute bounding boxes.
+
+    Returns a mapping of page_number -> list of {mcid, rect, text, tag} dicts.
+    """
+    mcid_positions: dict[int, list[dict]] = {}
+
+    with pdfplumber.open(pdf_path) as plumber_pdf:
+        for page_num, page in enumerate(plumber_pdf.pages, 1):
+            # Group characters by MCID
+            mcid_chars: dict[int, list[dict]] = {}
+            
+            for char in page.chars:
+                mcid = char.get('mcid')
+                if mcid is not None:
+                    if mcid not in mcid_chars:
+                        mcid_chars[mcid] = []
+                    mcid_chars[mcid].append(char)
+            
+            # Also check images for MCIDs
+            for img in page.images:
+                mcid = img.get('mcid')
+                if mcid is not None:
+                    if mcid not in mcid_chars:
+                        mcid_chars[mcid] = []
+                    # Store image with position info
+                    mcid_chars[mcid].append({
+                        'x0': img.get('x0', 0),
+                        'x1': img.get('x1', 0),
+                        'top': img.get('top', 0),
+                        'bottom': img.get('bottom', 0),
+                        'text': '',
+                        'tag': 'Figure',
+                        '_is_image': True
+                    })
+            
+            # Build MCID info list for this page
+            page_mcids = []
+            for mcid, chars in sorted(mcid_chars.items()):
+                if not chars:
+                    continue
+                
+                # Compute bounding box
+                x0 = min(c['x0'] for c in chars)
+                y0 = min(c['top'] for c in chars)
+                x1 = max(c['x1'] for c in chars)
+                y1 = max(c['bottom'] for c in chars)
+                
+                # Extract text (skip images)
+                text_chars = [c.get('text', '') for c in chars if not c.get('_is_image')]
+                text = ''.join(text_chars).strip()
+                
+                # Get tag from first char (all chars in same MCID have same tag)
+                tag = chars[0].get('tag', '')
+                
+                # Check if this is an image-only MCID
+                is_image = any(c.get('_is_image') for c in chars)
+                
+                page_mcids.append({
+                    'mcid': mcid,
+                    'rect': [x0, y0, x1, y1],
+                    'text': text[:50] if text else ('<Image>' if is_image else ''),
+                    'tag': tag
+                })
+            
+            if page_mcids:
+                mcid_positions[page_num] = page_mcids
+
+    return mcid_positions
+
+
 def extract_for_visualization(pdf_path: str) -> dict:
     """Extract all data needed for visualization."""
     result: dict[str, Any] = {
@@ -388,6 +462,9 @@ def extract_for_visualization(pdf_path: str) -> dict:
         result["bookmarks"] = extract_bookmarks(pdf)
         result["pages"] = extract_page_info(pdf)
         result["annotations"] = extract_annotations(pdf)
+
+        # Extract MCID positions
+        result["mcidPositions"] = extract_mcid_positions(pdf, pdf_path)
 
     # Extract images with positions using pdfplumber
     result["images"] = extract_images_with_positions(pdf_path)
