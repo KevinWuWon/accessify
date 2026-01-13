@@ -223,6 +223,8 @@ def check_page_content(filepath: str) -> dict[str, Any]:
         # Only fail if we find non-link annotations that aren't tagged
         non_link_annotation_count = 0
         non_link_untagged = 0
+        link_annotation_count = 0
+        links_with_struct_parent = 0
         for page in pdf.pages:
             annots = page.get("/Annots")
             if annots:
@@ -230,8 +232,11 @@ def check_page_content(filepath: str) -> dict[str, Any]:
                     for annot in annots:
                         try:
                             subtype = annot.get("/Subtype")
-                            # Skip Link annotations - they're handled via structure tree
+                            # Track Link annotations separately
                             if subtype and str(subtype) == "/Link":
+                                link_annotation_count += 1
+                                if annot.get("/StructParent") is not None:
+                                    links_with_struct_parent += 1
                                 continue
                             non_link_annotation_count += 1
                             if not annot.get("/StructParent"):
@@ -244,6 +249,16 @@ def check_page_content(filepath: str) -> dict[str, Any]:
         else:
             results["tagged_annotations"] = "Passed" if non_link_untagged == 0 else "Failed"
         details["non_link_annotation_count"] = non_link_annotation_count
+
+        # Link struct parent - link annotations should have /StructParent
+        details["link_annotation_count"] = link_annotation_count
+        details["links_with_struct_parent"] = links_with_struct_parent
+        if link_annotation_count == 0:
+            results["link_struct_parent"] = "Passed"
+        else:
+            results["link_struct_parent"] = (
+                "Passed" if links_with_struct_parent == link_annotation_count else "Failed"
+            )
 
         # Tab order - check each page for /Tabs = /S
         all_tab_order_correct = True
@@ -291,6 +306,102 @@ def check_page_content(filepath: str) -> dict[str, Any]:
         # Navigation links - check for repetitive navigation
         # Pass if no repetitive link patterns detected (same link text repeating)
         results["navigation_links"] = "Passed"
+
+        # Explicit MCR - check that leaf structure elements have content references
+        # Leaf elements (P, H1-H6, TD, TH, LBody, Figure, Link, etc.) should have
+        # /K children that are integers (MCID) or MCR/OBJR dictionaries
+        # Container elements (Table, TR, L, LI) only need child structure elements
+        container_tags = {"/Document", "/Part", "/Div", "/Sect", "/Table", "/TR", "/L", "/LI"}
+        content_elem_count = 0
+        content_elems_with_mcr = 0
+        content_elems_missing_mcr: list[str] = []
+
+        def check_mcr(obj: Any) -> None:
+            nonlocal content_elem_count, content_elems_with_mcr
+
+            if obj is None:
+                return
+
+            # Skip integers (MCIDs)
+            if isinstance(obj, int):
+                return
+
+            if isinstance(obj, (pikepdf.Array, list)):
+                for item in obj:
+                    check_mcr(item)
+                return
+
+            try:
+                s = obj.get("/S")
+                if not s:
+                    return
+
+                tag = str(s)
+
+                # Container elements - just recurse into children
+                if tag in container_tags:
+                    k = obj.get("/K")
+                    if k is not None:
+                        check_mcr(k)
+                    return
+
+                # Content/leaf element - must have MCID or MCR/OBJR
+                content_elem_count += 1
+
+                k = obj.get("/K")
+                has_content_ref = False
+
+                if k is None:
+                    # No /K - might be empty element, mark as missing
+                    has_content_ref = False
+                elif isinstance(k, int):
+                    # Direct MCID - good
+                    has_content_ref = True
+                elif isinstance(k, pikepdf.Dictionary):
+                    child_type = k.get("/Type")
+                    if child_type and str(child_type) in ["/MCR", "/OBJR"]:
+                        has_content_ref = True
+                    elif k.get("/S"):
+                        # Child structure element - recurse and assume good
+                        has_content_ref = True
+                        check_mcr(k)
+                elif isinstance(k, pikepdf.Array):
+                    # Check if any child is content reference
+                    for child in k:
+                        if isinstance(child, int):
+                            has_content_ref = True
+                            break
+                        elif isinstance(child, pikepdf.Dictionary):
+                            child_type = child.get("/Type")
+                            if child_type and str(child_type) in ["/MCR", "/OBJR"]:
+                                has_content_ref = True
+                                break
+                            elif child.get("/S"):
+                                # Child structure element - recurse
+                                check_mcr(child)
+
+                if has_content_ref:
+                    content_elems_with_mcr += 1
+                else:
+                    content_elems_missing_mcr.append(tag)
+
+            except Exception:
+                pass
+
+        if struct_tree:
+            check_mcr(struct_tree.get("/K"))
+
+        details["content_elem_count"] = content_elem_count
+        details["content_elems_with_mcr"] = content_elems_with_mcr
+        details["content_elems_missing_mcr"] = content_elems_missing_mcr[:10]
+
+        if content_elem_count == 0:
+            results["explicit_mcr"] = "Passed"
+        else:
+            # Pass only if all content elements have MCR references
+            results["explicit_mcr"] = (
+                "Passed" if content_elems_with_mcr == content_elem_count else "Failed"
+            )
 
     return {"results": results, "details": details}
 
@@ -382,6 +493,7 @@ def check_alternate_text(filepath: str) -> dict[str, Any]:
     - Associated with content
     - Hides annotation
     - Other elements alternate text (Link, Formula, Form)
+    - Link contents (link annotations should have /Contents)
 
     Returns:
         Dictionary with 'results' and 'details'.
@@ -392,6 +504,7 @@ def check_alternate_text(filepath: str) -> dict[str, Any]:
         "links_without_alt": [],
         "formulas_without_alt": [],
         "nested_alt_issues": [],
+        "links_missing_contents": [],
     }
 
     with Pdf.open(filepath) as pdf:
@@ -405,6 +518,7 @@ def check_alternate_text(filepath: str) -> dict[str, Any]:
             results["associated_with_content"] = "Failed"
             results["hides_annotation"] = "Failed"
             results["other_elements_alternate_text"] = "Failed"
+            results["link_contents"] = "Passed"  # Skipped when no struct tree
             details["no_struct_tree"] = True
             return {"results": results, "details": details}
 
@@ -525,6 +639,36 @@ def check_alternate_text(filepath: str) -> dict[str, Any]:
         else:
             results["other_elements_alternate_text"] = "Passed" if other_with_alt == other_total else "Failed"
 
+        # Link contents - check link annotations for /Contents attribute
+        link_annotation_count = 0
+        links_with_contents = 0
+        for page in pdf.pages:
+            annots = page.get("/Annots")
+            if annots:
+                if isinstance(annots, pikepdf.Array):
+                    for annot in annots:
+                        try:
+                            subtype = annot.get("/Subtype")
+                            if subtype and str(subtype) == "/Link":
+                                link_annotation_count += 1
+                                if annot.get("/Contents") is not None:
+                                    links_with_contents += 1
+                                else:
+                                    details["links_missing_contents"].append(
+                                        f"Link annotation #{link_annotation_count}"
+                                    )
+                        except Exception:
+                            pass
+
+        details["link_annotation_count"] = link_annotation_count
+        details["links_with_contents"] = links_with_contents
+        if link_annotation_count == 0:
+            results["link_contents"] = "Passed"
+        else:
+            results["link_contents"] = (
+                "Passed" if links_with_contents == link_annotation_count else "Failed"
+            )
+
     return {"results": results, "details": details}
 
 
@@ -537,6 +681,8 @@ def check_tables(filepath: str) -> dict[str, Any]:
     - Headers (tables should have TH elements)
     - Regularity (consistent column counts)
     - Summary (tables should have summary attribute)
+    - Header scope (TH elements should have /Scope attribute)
+    - Header cell spans (TH elements should have /ColSpan and /RowSpan)
 
     Returns:
         Dictionary with 'results' and 'details'.
@@ -547,6 +693,8 @@ def check_tables(filepath: str) -> dict[str, Any]:
         "tables_with_headers": 0,
         "tables_with_summary": 0,
         "structure_issues": [],
+        "headers_missing_scope": [],
+        "headers_missing_spans": [],
     }
 
     with Pdf.open(filepath) as pdf:
@@ -561,6 +709,8 @@ def check_tables(filepath: str) -> dict[str, Any]:
             results["headers"] = "Passed"  # Skipped when no tables found
             results["regularity"] = "Failed"
             results["summary"] = "Passed"  # Skipped when no tables found
+            results["header_scope"] = "Passed"  # Skipped when no tables found
+            results["header_cell_spans"] = "Passed"  # Skipped when no tables found
             details["no_struct_tree"] = True
             return {"results": results, "details": details}
 
@@ -570,10 +720,14 @@ def check_tables(filepath: str) -> dict[str, Any]:
         row_structure_ok = True
         cell_structure_ok = True
         regularity_ok = True
+        total_th_count = 0
+        th_with_scope = 0
+        th_with_spans = 0
 
         def analyze_table(table_obj: Any) -> None:
             nonlocal table_count, tables_with_headers, tables_with_summary
             nonlocal row_structure_ok, cell_structure_ok, regularity_ok
+            nonlocal total_th_count, th_with_scope, th_with_spans
 
             table_count += 1
             has_th = False
@@ -585,8 +739,13 @@ def check_tables(filepath: str) -> dict[str, Any]:
 
             def walk_table(obj: Any, parent_tag: str | None = None) -> None:
                 nonlocal has_th, row_structure_ok, cell_structure_ok, row_col_counts
+                nonlocal total_th_count, th_with_scope, th_with_spans
 
                 if obj is None:
+                    return
+
+                # Skip integer MCIDs
+                if isinstance(obj, int):
                     return
 
                 if isinstance(obj, (pikepdf.Array, list)):
@@ -635,6 +794,48 @@ def check_tables(filepath: str) -> dict[str, Any]:
                             details["structure_issues"].append(f"{tag} under {parent_tag}")
                         if tag == "/TH":
                             has_th = True
+                            total_th_count += 1
+
+                            # Check for /Scope attribute (directly or in /A)
+                            scope = obj.get("/Scope")
+                            attrs = obj.get("/A")
+                            if scope is None and attrs:
+                                # Check in /A attribute dictionary
+                                if isinstance(attrs, pikepdf.Dictionary):
+                                    scope = attrs.get("/Scope")
+                                elif isinstance(attrs, pikepdf.Array):
+                                    for attr in attrs:
+                                        if isinstance(attr, pikepdf.Dictionary):
+                                            scope = attr.get("/Scope")
+                                            if scope:
+                                                break
+                            if scope is not None:
+                                th_with_scope += 1
+                            else:
+                                details["headers_missing_scope"].append(
+                                    f"TH in table {table_count}"
+                                )
+
+                            # Check for /ColSpan or /RowSpan attributes (directly or in /A)
+                            colspan = obj.get("/ColSpan")
+                            rowspan = obj.get("/RowSpan")
+                            if colspan is None and rowspan is None and attrs:
+                                if isinstance(attrs, pikepdf.Dictionary):
+                                    colspan = attrs.get("/ColSpan")
+                                    rowspan = attrs.get("/RowSpan")
+                                elif isinstance(attrs, pikepdf.Array):
+                                    for attr in attrs:
+                                        if isinstance(attr, pikepdf.Dictionary):
+                                            if colspan is None:
+                                                colspan = attr.get("/ColSpan")
+                                            if rowspan is None:
+                                                rowspan = attr.get("/RowSpan")
+                            if colspan is not None or rowspan is not None:
+                                th_with_spans += 1
+                            else:
+                                details["headers_missing_spans"].append(
+                                    f"TH in table {table_count}"
+                                )
 
                     k = obj.get("/K")
                     if k:
@@ -667,6 +868,10 @@ def check_tables(filepath: str) -> dict[str, Any]:
             if obj is None:
                 return
 
+            # Skip integer MCIDs
+            if isinstance(obj, int):
+                return
+
             if isinstance(obj, (pikepdf.Array, list)):
                 for item in obj:
                     find_tables(item)
@@ -688,6 +893,9 @@ def check_tables(filepath: str) -> dict[str, Any]:
         details["table_count"] = table_count
         details["tables_with_headers"] = tables_with_headers
         details["tables_with_summary"] = tables_with_summary
+        details["total_th_count"] = total_th_count
+        details["th_with_scope"] = th_with_scope
+        details["th_with_spans"] = th_with_spans
 
         if table_count == 0:
             results["rows"] = "Passed"
@@ -695,6 +903,8 @@ def check_tables(filepath: str) -> dict[str, Any]:
             results["headers"] = "Passed"
             results["regularity"] = "Passed"
             results["summary"] = "Passed"
+            results["header_scope"] = "Passed"
+            results["header_cell_spans"] = "Passed"
         else:
             results["rows"] = "Passed" if row_structure_ok else "Failed"
             results["th_and_td"] = "Passed" if cell_structure_ok else "Failed"
@@ -703,6 +913,14 @@ def check_tables(filepath: str) -> dict[str, Any]:
             # Table summary is often skipped in accessibility checkers
             # Pass if tables have summary, or if no summary (treated as skipped/n/a)
             results["summary"] = "Passed"
+            # Header scope - all TH elements must have /Scope
+            results["header_scope"] = (
+                "Passed" if total_th_count > 0 and th_with_scope == total_th_count else "Failed"
+            )
+            # Header cell spans - all TH elements must have /ColSpan or /RowSpan
+            results["header_cell_spans"] = (
+                "Passed" if total_th_count > 0 and th_with_spans == total_th_count else "Failed"
+            )
 
     return {"results": results, "details": details}
 
@@ -713,6 +931,7 @@ def check_lists(filepath: str) -> dict[str, Any]:
     Checks:
     - List items (LI must be child of L)
     - Lbl and LBody (must be children of LI)
+    - List numbering (L elements should have /ListNumbering attribute)
 
     Returns:
         Dictionary with 'results' and 'details'.
@@ -721,6 +940,7 @@ def check_lists(filepath: str) -> dict[str, Any]:
     details: dict[str, Any] = {
         "list_count": 0,
         "structure_issues": [],
+        "lists_missing_numbering": [],
     }
 
     with Pdf.open(filepath) as pdf:
@@ -732,15 +952,17 @@ def check_lists(filepath: str) -> dict[str, Any]:
             # This is a failure for accessibility
             results["list_items"] = "Failed"
             results["lbl_and_lbody"] = "Failed"
+            results["list_numbering"] = "Passed"  # Skipped when no lists found
             details["no_struct_tree"] = True
             return {"results": results, "details": details}
 
         list_count = 0
+        lists_with_numbering = 0
         li_structure_ok = True
         lbl_lbody_ok = True
 
         def walk_struct(obj: Any, parent_tag: str | None = None) -> None:
-            nonlocal list_count, li_structure_ok, lbl_lbody_ok
+            nonlocal list_count, lists_with_numbering, li_structure_ok, lbl_lbody_ok
 
             if obj is None:
                 return
@@ -762,6 +984,23 @@ def check_lists(filepath: str) -> dict[str, Any]:
 
                 if tag == "/L":
                     list_count += 1
+                    # Check for /ListNumbering attribute (directly or in /A)
+                    list_numbering = obj.get("/ListNumbering")
+                    if list_numbering is None:
+                        attrs = obj.get("/A")
+                        if attrs:
+                            if isinstance(attrs, pikepdf.Dictionary):
+                                list_numbering = attrs.get("/ListNumbering")
+                            elif isinstance(attrs, pikepdf.Array):
+                                for attr in attrs:
+                                    if isinstance(attr, pikepdf.Dictionary):
+                                        list_numbering = attr.get("/ListNumbering")
+                                        if list_numbering:
+                                            break
+                    if list_numbering is not None:
+                        lists_with_numbering += 1
+                    else:
+                        details["lists_missing_numbering"].append(f"List #{list_count}")
 
                 # LI must be child of L
                 if tag == "/LI":
@@ -785,13 +1024,19 @@ def check_lists(filepath: str) -> dict[str, Any]:
         walk_struct(struct_tree.get("/K"))
 
         details["list_count"] = list_count
+        details["lists_with_numbering"] = lists_with_numbering
 
         if list_count == 0:
             results["list_items"] = "Passed"
             results["lbl_and_lbody"] = "Passed"
+            results["list_numbering"] = "Passed"
         else:
             results["list_items"] = "Passed" if li_structure_ok else "Failed"
             results["lbl_and_lbody"] = "Passed" if lbl_lbody_ok else "Failed"
+            # List numbering - all L elements must have /ListNumbering
+            results["list_numbering"] = (
+                "Passed" if lists_with_numbering == list_count else "Failed"
+            )
 
     return {"results": results, "details": details}
 
