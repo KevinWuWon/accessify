@@ -84,7 +84,7 @@ Based on your analysis, create the annotations JSON with semantic roles:
 - L: List container (with children array)
 - LI: List item (with parent reference)
 - Table: Table container (with children array and summary)
-- TH: Table header cell
+- TH: Table header cell (use `"scope": "Column"` for column headers in header row, `"scope": "Row"` for row headers in first column)
 - TD: Table data cell
 - Figure: Images (MUST include alt text)
 - Link: Hyperlinks (MUST include uri and text_ref)
@@ -107,9 +107,11 @@ Based on your analysis, create the annotations JSON with semantic roles:
     {"id": "list1", "role": "L", "children": ["p0_e2", "p0_e3"]},
     {"id": "p0_e2", "role": "LI", "parent": "list1"},
     {"id": "p0_e3", "role": "LI", "parent": "list1"},
-    {"id": "p0_table0", "role": "Table", "summary": "Table description", "children": ["p0_table0_r0c0", "p0_table0_r1c0"]},
-    {"id": "p0_table0_r0c0", "role": "TH", "parent": "p0_table0"},
-    {"id": "p0_table0_r1c0", "role": "TD", "parent": "p0_table0"},
+    {"id": "p0_table0", "role": "Table", "summary": "Table description", "children": ["p0_table0_r0c0", "p0_table0_r0c1", "p0_table0_r1c0", "p0_table0_r1c1"]},
+    {"id": "p0_table0_r0c0", "role": "TH", "scope": "Column", "parent": "p0_table0"},
+    {"id": "p0_table0_r0c1", "role": "TH", "scope": "Column", "parent": "p0_table0"},
+    {"id": "p0_table0_r1c0", "role": "TH", "scope": "Row", "parent": "p0_table0"},
+    {"id": "p0_table0_r1c1", "role": "TD", "parent": "p0_table0"},
     {"id": "link1", "role": "Link", "uri": "https://example.com", "text_ref": "p0_e5"}
   ]
 }
@@ -141,7 +143,21 @@ If any checks fail, analyze what's wrong and try again with corrected annotation
 3. **Alt text is required** - Every Figure must have descriptive alt text
 4. **Identify implicit links** - Look for underlined text, book titles, URLs that should be links
 5. **Table summaries** - Include a summary describing what the table contains
-6. **Skip decorative elements** - Page numbers, repeated headers/footers, decorations
+6. **Row headers REQUIRED** - When a table's first column contains values that identify each row (e.g., Week 1, Week 2, etc. or Item names), mark those cells as TH with `"scope": "Row"`. This is mandatory for tables where the first column provides row identifiers.
+7. **Column headers required** - Table header row cells in the first row must use TH with `"scope": "Column"`
+8. **Skip decorative elements** - Page numbers, repeated headers/footers, decorations
+
+## Table Header Examples
+
+**Schedule table (Week, Topic, Reading):**
+- First row: TH with scope="Column" for "Week", "Topic", "Reading Assignment"
+- First column (Week 1, Week 2, ...): TH with scope="Row" (these identify each row!)
+- Other cells: TD
+
+**Data table with row identifiers:**
+- First row headers: TH scope="Column"
+- First column identifiers: TH scope="Row"
+- Data cells: TD
 
 Report progress as you work through each step.
 """

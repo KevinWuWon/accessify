@@ -46,6 +46,7 @@ class AnnotatedElement:
     row: Optional[int] = None
     col: Optional[int] = None
     is_header: bool = False
+    scope: Optional[str] = None  # For TH: "Column" or "Row"
     # Link annotation reference (set during processing)
     link_annot_ref: Optional[Any] = None
 
@@ -178,6 +179,7 @@ def load_annotations(annotations_path: str, elements_path: Optional[str] = None)
             row=row,
             col=col,
             is_header=is_header,
+            scope=item.get('scope'),  # "Column" or "Row" for TH elements
         ))
 
     return annotations, annotated
@@ -515,10 +517,12 @@ def build_structure_tree(pdf: Pdf, elements: List[AnnotatedElement]) -> None:
 
         # Add required attributes for table header cells (TH)
         if elem.role == "TH":
+            # Determine scope - use element's scope if specified, otherwise default to Column
+            scope_value = "/Row" if elem.scope == "Row" else "/Column"
             # Create attribute dictionary for Scope and span attributes
             attrs = Dictionary({
                 "/O": Name("/Table"),  # Owner is Table
-                "/Scope": Name("/Column"),  # Default scope is Column (most common)
+                "/Scope": Name(scope_value),
                 "/ColSpan": 1,  # Default column span
                 "/RowSpan": 1,  # Default row span
             })
