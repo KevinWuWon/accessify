@@ -26,6 +26,13 @@ from pikepdf import (
     ContentStreamInstruction,
 )
 
+# Try to import fitz (PyMuPDF) for better table cell bbox detection
+try:
+    import fitz
+    HAS_FITZ = True
+except ImportError:
+    HAS_FITZ = False
+
 
 @dataclass
 class AnnotatedElement:
@@ -189,11 +196,76 @@ def load_annotations(annotations_path: str, elements_path: Optional[str] = None)
     return annotations, annotated
 
 
-def inject_mcids_into_page(pdf: Pdf, page_idx: int, elements: List[AnnotatedElement], element_order: List[str]) -> Dict[str, int]:
+def _get_text_operator_positions(instructions: List, page_height: float) -> List[Tuple[int, float, float]]:
+    """
+    Parse content stream instructions and return positions for each text operator.
+    
+    Returns list of (instruction_index, x, y) where y is in page coordinates (top-down).
+    """
+    # Graphics state - simplified transformation tracking
+    ctm_stack = [[1.0, 0.0, 0.0, 1.0, 0.0, 0.0]]
+    tm = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+    
+    text_positions = []
+    
+    for i, instr in enumerate(instructions):
+        op = str(instr.operator)
+        
+        if op == 'q':
+            ctm_stack.append(ctm_stack[-1].copy())
+        elif op == 'Q':
+            if len(ctm_stack) > 1:
+                ctm_stack.pop()
+        elif op == 'cm':
+            # Apply transformation matrix
+            try:
+                a, b, c, d, e, f = [float(x) for x in instr.operands]
+                ctm_stack[-1] = [a, b, c, d, e, f]
+            except (ValueError, IndexError):
+                pass
+        elif op == 'BT':
+            tm = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+        elif op == 'Tm':
+            try:
+                tm = [float(x) for x in instr.operands]
+            except (ValueError, IndexError):
+                pass
+        elif op == 'Td' or op == 'TD':
+            try:
+                tx, ty = float(instr.operands[0]), float(instr.operands[1])
+                tm[4] += tx
+                tm[5] += ty
+            except (ValueError, IndexError):
+                pass
+        elif op == 'T*':
+            # Move to start of next line (use leading)
+            pass  # Simplified - would need to track TL
+        elif op in ['Tj', 'TJ', "'", '"']:
+            # Calculate position using CTM and text matrix
+            ctm = ctm_stack[-1]
+            x = tm[4] * ctm[0] + tm[5] * ctm[2] + ctm[4]
+            y = tm[4] * ctm[1] + tm[5] * ctm[3] + ctm[5]
+            # Convert from bottom-up to top-down coordinates
+            y_page = page_height - y
+            text_positions.append((i, x, y_page))
+    
+    return text_positions
+
+
+def inject_mcids_into_page(pdf: Pdf, page_idx: int, elements: List[AnnotatedElement], element_order: List[str], table_cells: Optional[List[Dict]] = None) -> Dict[str, int]:
     """
     Inject BDC/EMC marked content operators into a page's content stream.
-    Handles both text operators and image XObject invocations.
+    Handles text operators, image XObject invocations, and table cells.
+
+    Args:
+        pdf: The PDF object
+        page_idx: Page index (0-based)
+        elements: List of annotated elements for this page
+        element_order: Order of element IDs for matching to content stream
+        table_cells: List of table cell dicts with id, text, row, col, bbox
     """
+    if table_cells is None:
+        table_cells = []
     page = pdf.pages[page_idx]
     instructions = list(parse_content_stream(page))
 
@@ -292,6 +364,68 @@ def inject_mcids_into_page(pdf: Pdf, page_idx: int, elements: List[AnnotatedElem
     for instr_idx, _, _ in insertions:
         if instr_idx in text_indices:
             tagged_text_indices.add(instr_idx)
+
+    # Process table cells using position-based matching
+    # Get page height for coordinate conversion
+    page_height = float(page.MediaBox[3]) if page.MediaBox else 792.0
+    
+    # Get text operator positions
+    text_op_positions = _get_text_operator_positions(instructions, page_height)
+    
+    # Filter to untagged operators only
+    untagged_positions = [(idx, x, y) for idx, x, y in text_op_positions 
+                          if idx not in tagged_text_indices]
+    
+    # Build element lookup for cells
+    element_lookup = {e.id: e for e in elements if e.page == page_idx}
+    
+    # For each cell with a bbox, find text operators within it
+    for cell in table_cells:
+        cell_id = cell['id']
+        cell_bbox = cell.get('bbox')  # (x0, y0, x1, y1) in page coords
+        
+        if not cell_bbox or cell_id not in element_lookup:
+            continue
+        
+        element = element_lookup[cell_id]
+        if element.role not in ('TH', 'TD'):
+            continue
+        
+        x0, y0, x1, y1 = cell_bbox
+        
+        # Find text operators within this cell's bbox
+        # Use a small tolerance for position matching
+        tolerance = 5.0
+        matched_indices = []
+        for idx, x, y in untagged_positions:
+            if (x0 - tolerance <= x <= x1 + tolerance and 
+                y0 - tolerance <= y <= y1 + tolerance):
+                matched_indices.append(idx)
+        
+        # Tag the first matched operator with MCID for this cell
+        # (cells might span multiple operators, but we only need one MCID link)
+        if matched_indices:
+            instr_idx = matched_indices[0]  # Use first operator in cell
+            if instr_idx not in tagged_text_indices:
+                role_name = Name(f"/{element.role}")
+                bdc_dict = Dictionary({"/MCID": current_mcid})
+                bdc_instruction = ContentStreamInstruction(
+                    [role_name, bdc_dict],
+                    Operator("BDC")
+                )
+                emc_instruction = ContentStreamInstruction([], Operator("EMC"))
+
+                insertions.append((instr_idx, 'before', bdc_instruction))
+                insertions.append((instr_idx, 'after', emc_instruction))
+
+                mcid_map[cell_id] = current_mcid
+                element.mcid = current_mcid
+                current_mcid += 1
+                tagged_text_indices.add(instr_idx)
+                
+                # Remove matched from untagged list
+                untagged_positions = [(i, x, y) for i, x, y in untagged_positions 
+                                      if i != instr_idx]
 
     # Tag remaining text operators as Artifacts
     artifact_bdc = ContentStreamInstruction(
@@ -523,16 +657,17 @@ def build_structure_tree(pdf: Pdf, elements: List[AnnotatedElement]) -> None:
         if elem.role == "TH":
             # Determine scope - use element's scope if specified, otherwise default to Column
             scope_value = "/Row" if elem.scope == "Row" else "/Column"
-            # Create attribute dictionary for Scope (and span attributes only if > 1)
+            # Create attribute dictionary for Scope and span attributes
+            # Always include span attributes (default to 1) per PDF/UA requirements
             attrs = Dictionary({
                 "/O": Name("/Table"),  # Owner is Table
                 "/Scope": Name(scope_value),
             })
-            # Only add span attributes if they're greater than 1
-            if elem.colspan > 1:
-                attrs["/ColSpan"] = elem.colspan
-            if elem.rowspan > 1:
-                attrs["/RowSpan"] = elem.rowspan
+            # Add span based on scope direction - ColSpan for Column scope, RowSpan for Row scope
+            if scope_value == "/Column":
+                attrs["/ColSpan"] = elem.colspan if elem.colspan > 0 else 1
+            else:
+                attrs["/RowSpan"] = elem.rowspan if elem.rowspan > 0 else 1
             struct_elem["/A"] = attrs
         
         # Add span attributes for table data cells (TD) if they span multiple rows/cols
@@ -560,6 +695,11 @@ def build_structure_tree(pdf: Pdf, elements: List[AnnotatedElement]) -> None:
         """Recursively build nested structure elements."""
         elem = next((e for e in elements if e.id == elem_id), None)
         if not elem:
+            return None
+
+        # Skip TH/TD cells that don't have MCIDs (empty cells)
+        # These shouldn't have structure elements since they have no content to reference
+        if elem.role in ("TH", "TD") and elem.mcid is None:
             return None
 
         struct_ref = create_struct_elem(elem, parent_ref)
@@ -854,8 +994,9 @@ def apply_accessibility(
     author = annotations.get('author')
     lang = annotations.get('lang', 'en-US')
 
-    # Get element order - include both text elements and images
+    # Get element order - include images, text elements, links, and table cells
     element_order_by_page: Dict[int, List[str]] = {}
+    table_cells_by_page: Dict[int, List[Dict]] = {}  # For matching to content stream
     if elements_path and Path(elements_path).exists():
         with open(elements_path, 'r', encoding='utf-8') as f:
             elements_data = json.load(f)
@@ -867,6 +1008,17 @@ def apply_accessibility(
             page_order.extend([e['id'] for e in page.get('elements', [])])
             # Then add links
             page_order.extend([link['id'] for link in page.get('links', [])])
+            # Collect table cells (don't add to page_order - they need special handling)
+            for table in page.get('tables', []):
+                for cell in table.get('cells', []):
+                    if page_num not in table_cells_by_page:
+                        table_cells_by_page[page_num] = []
+                    table_cells_by_page[page_num].append({
+                        'id': cell['id'],
+                        'text': cell.get('text', ''),
+                        'row': cell.get('row'),
+                        'col': cell.get('col'),
+                    })
             element_order_by_page[page_num] = page_order
     else:
         for e in elements:
@@ -879,6 +1031,41 @@ def apply_accessibility(
     for e in elements:
         role_counts[e.role] = role_counts.get(e.role, 0) + 1
 
+    # Use PyMuPDF to get proper cell bboxes for table cells
+    if HAS_FITZ and table_cells_by_page:
+        try:
+            fitz_doc = fitz.open(input_path)
+            for page_num, cells in table_cells_by_page.items():
+                if page_num < len(fitz_doc):
+                    fitz_page = fitz_doc[page_num]
+                    tables = fitz_page.find_tables()
+                    
+                    # Build a mapping from (row, col) to cell bbox
+                    cell_bbox_map: Dict[Tuple[int, int], Tuple[float, float, float, float]] = {}
+                    for table in tables.tables:
+                        # Get extracted data to understand row/col structure
+                        extracted = table.extract()
+                        for row_idx, row in enumerate(extracted):
+                            for col_idx, cell_text in enumerate(row):
+                                # Find the cell bbox for this row/col
+                                # PyMuPDF cells are in order, but we need to match by content
+                                for cell_bbox in table.cells:
+                                    rect = fitz.Rect(cell_bbox)
+                                    text_in_cell = fitz_page.get_text('text', clip=rect).strip()
+                                    if cell_text and text_in_cell and cell_text.strip() == text_in_cell:
+                                        cell_bbox_map[(row_idx, col_idx)] = cell_bbox
+                                        break
+                    
+                    # Update cells with bboxes
+                    for cell in cells:
+                        row = cell.get('row')
+                        col = cell.get('col')
+                        if row is not None and col is not None and (row, col) in cell_bbox_map:
+                            cell['bbox'] = cell_bbox_map[(row, col)]
+            fitz_doc.close()
+        except Exception as e:
+            pass  # Fall back to no bboxes
+
     with Pdf.open(input_path) as pdf:
         pages_with_elements = set(e.page for e in elements)
 
@@ -886,7 +1073,8 @@ def apply_accessibility(
         for page_idx in pages_with_elements:
             page_elements = [e for e in elements if e.page == page_idx]
             element_order = element_order_by_page.get(page_idx, [])
-            mcids = inject_mcids_into_page(pdf, page_idx, page_elements, element_order)
+            table_cells = table_cells_by_page.get(page_idx, [])
+            mcids = inject_mcids_into_page(pdf, page_idx, page_elements, element_order, table_cells)
             all_mcids.update(mcids)
 
         # Create link annotations for Link elements with URIs

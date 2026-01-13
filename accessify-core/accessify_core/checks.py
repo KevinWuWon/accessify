@@ -785,6 +785,7 @@ def check_tables(filepath: str) -> dict[str, Any]:
     - Summary (tables should have summary attribute)
     - Header scope (TH elements should have /Scope attribute)
     - Header cell spans (TH elements should have /ColSpan and /RowSpan)
+    - Cell content reference (TH/TD elements must have /K linking to content MCID)
 
     Returns:
         Dictionary with 'results' and 'details'.
@@ -797,6 +798,7 @@ def check_tables(filepath: str) -> dict[str, Any]:
         "structure_issues": [],
         "headers_missing_scope": [],
         "headers_missing_spans": [],
+        "cells_missing_content_ref": [],
     }
 
     with Pdf.open(filepath) as pdf:
@@ -813,6 +815,7 @@ def check_tables(filepath: str) -> dict[str, Any]:
             results["summary"] = "Passed"  # Skipped when no tables found
             results["header_scope"] = "Passed"  # Skipped when no tables found
             results["header_cell_spans"] = "Passed"  # Skipped when no tables found
+            results["cell_content_ref"] = "Passed"  # Skipped when no tables found
             details["no_struct_tree"] = True
             return {"results": results, "details": details}
 
@@ -827,12 +830,15 @@ def check_tables(filepath: str) -> dict[str, Any]:
         th_with_spans = 0
         th_with_row_scope = 0
         th_with_col_scope = 0
+        total_cell_count = 0
+        cells_with_content_ref = 0
 
         def analyze_table(table_obj: Any) -> None:
             nonlocal table_count, tables_with_headers, tables_with_summary
             nonlocal row_structure_ok, cell_structure_ok, regularity_ok
             nonlocal total_th_count, th_with_scope, th_with_spans
             nonlocal th_with_row_scope, th_with_col_scope
+            nonlocal total_cell_count, cells_with_content_ref
 
             table_count += 1
             has_th = False
@@ -846,6 +852,7 @@ def check_tables(filepath: str) -> dict[str, Any]:
                 nonlocal has_th, row_structure_ok, cell_structure_ok, row_col_counts
                 nonlocal total_th_count, th_with_scope, th_with_spans
                 nonlocal th_with_row_scope, th_with_col_scope
+                nonlocal total_cell_count, cells_with_content_ref
 
                 if obj is None:
                     return
@@ -895,9 +902,43 @@ def check_tables(filepath: str) -> dict[str, Any]:
 
                     # TH and TD must be children of TR
                     if tag in ["/TH", "/TD"]:
+                        total_cell_count += 1
                         if parent_tag != "/TR":
                             cell_structure_ok = False
                             details["structure_issues"].append(f"{tag} under {parent_tag}")
+
+                        # Check for /K content reference (MCID or MCR)
+                        # Cells must link to marked content in the content stream
+                        k_ref = obj.get("/K")
+                        has_content_ref = False
+                        if k_ref is not None:
+                            # /K can be:
+                            # - An integer (direct MCID)
+                            # - A dictionary with /Type=/MCR and /MCID
+                            # - An array of the above
+                            if isinstance(k_ref, int):
+                                has_content_ref = True
+                            elif isinstance(k_ref, pikepdf.Dictionary):
+                                # Check for MCR type or MCID key
+                                if k_ref.get("/MCID") is not None:
+                                    has_content_ref = True
+                            elif isinstance(k_ref, pikepdf.Array):
+                                # Check if any child has MCID
+                                for child in k_ref:
+                                    if isinstance(child, int):
+                                        has_content_ref = True
+                                        break
+                                    elif isinstance(child, pikepdf.Dictionary):
+                                        if child.get("/MCID") is not None:
+                                            has_content_ref = True
+                                            break
+                        if has_content_ref:
+                            cells_with_content_ref += 1
+                        else:
+                            details["cells_missing_content_ref"].append(
+                                f"{tag} in table {table_count}"
+                            )
+
                         if tag == "/TH":
                             has_th = True
                             total_th_count += 1
@@ -1010,6 +1051,8 @@ def check_tables(filepath: str) -> dict[str, Any]:
         details["th_with_spans"] = th_with_spans
         details["th_with_row_scope"] = th_with_row_scope
         details["th_with_col_scope"] = th_with_col_scope
+        details["total_cell_count"] = total_cell_count
+        details["cells_with_content_ref"] = cells_with_content_ref
 
         if table_count == 0:
             results["rows"] = "Passed"
@@ -1020,6 +1063,7 @@ def check_tables(filepath: str) -> dict[str, Any]:
             results["header_scope"] = "Passed"
             results["header_cell_spans"] = "Passed"
             results["row_headers"] = "Passed"
+            results["cell_content_ref"] = "Passed"
         else:
             results["rows"] = "Passed" if row_structure_ok else "Failed"
             results["th_and_td"] = "Passed" if cell_structure_ok else "Failed"
@@ -1040,6 +1084,11 @@ def check_tables(filepath: str) -> dict[str, Any]:
             # This is important for data tables where first column identifies the row
             results["row_headers"] = (
                 "Passed" if th_with_row_scope > 0 else "Failed"
+            )
+            # Cell content reference - all TH/TD cells must have /K linking to MCID
+            # Empty cells should not have structure elements created for them
+            results["cell_content_ref"] = (
+                "Passed" if total_cell_count > 0 and cells_with_content_ref == total_cell_count else "Failed"
             )
 
     return {"results": results, "details": details}
