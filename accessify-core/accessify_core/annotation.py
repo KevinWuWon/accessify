@@ -880,8 +880,35 @@ def build_structure_tree(pdf: Pdf, elements: List[AnnotatedElement]) -> None:
     # First, handle explicit parent-child relationships
     processed_ids: set = set()
 
-    for elem in elements:
-        if elem.id in root_element_ids and elem.id not in processed_ids:
+    # Helper function to get the minimum MCID for an element or its first descendant
+    # This ensures structure tree order matches content stream order (reading order)
+    def get_min_mcid(elem_id: str) -> int:
+        """Get the minimum MCID for an element or any of its descendants."""
+        elem = next((e for e in elements if e.id == elem_id), None)
+        if not elem:
+            return float('inf')  # type: ignore
+        
+        # If element has MCID, start with that
+        min_mcid = elem.mcid if elem.mcid is not None else float('inf')
+        
+        # Check children recursively
+        for child_id in children_map.get(elem_id, []):
+            child_mcid = get_min_mcid(child_id)
+            if child_mcid < min_mcid:
+                min_mcid = child_mcid
+        
+        return min_mcid  # type: ignore
+
+    # Get root elements and sort by their minimum MCID (content stream order)
+    root_elements_to_process = [
+        elem for elem in elements 
+        if elem.id in root_element_ids
+    ]
+    # Sort by minimum MCID to match reading order
+    root_elements_to_process.sort(key=lambda e: get_min_mcid(e.id))
+
+    for elem in root_elements_to_process:
+        if elem.id not in processed_ids:
             ref = build_nested_structure(elem.id, doc_elem_ref)
             if ref:
                 top_level_refs.append(ref)

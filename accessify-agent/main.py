@@ -31,7 +31,7 @@ from claude_agent_sdk import (
 )
 from dotenv import load_dotenv
 
-from tools import apply_annotations, extract_elements, verify_accessibility_tool, get_table_spans_tool
+from tools import apply_annotations, extract_elements, verify_accessibility_tool, get_table_spans_tool, verify_reading_order_tool
 
 # Load environment variables
 load_dotenv()
@@ -56,9 +56,10 @@ You have access to these tools:
 2. **apply_annotations** - Apply accessibility annotations to create the accessible PDF
 3. **verify_accessibility** - Verify the accessibility features in the output PDF
 4. **get_table_spans** - Get the tagged ColSpan/RowSpan values from PDF structure tree
-5. **Read** (built-in) - Read the PDF visually to understand its structure
+5. **verify_reading_order** - Verify that reading order matches visual order
+6. **Read** (built-in) - Read the PDF visually to understand its structure
 
-Follow this 6-step process:
+Follow this 7-step process:
 
 ### Step 1: Extract Elements
 Use `extract_elements` to get a JSON structure of all PDF content including:
@@ -182,7 +183,13 @@ The apply_annotations tool automatically runs verification. Check that all pass:
 
 If any checks fail, analyze what's wrong and try again with corrected annotations.
 
-### Step 6: Verify Merged Cell Spans
+### Step 6: Verify Reading Order
+Use `verify_reading_order` to check that the structure tree order matches the visual reading order:
+- This ensures screen readers read content in the correct visual order
+- If FAILED, the structure tree was built in wrong order (likely a bug in annotations)
+- If PASSED, reading order is correct
+
+### Step 7: Verify Merged Cell Spans
 If the document has tables with visually merged cells (cells spanning multiple rows or columns):
 1. Use `Read` to view the output PDF and identify any visually merged cells
 2. Use `get_table_spans` to get the tagged ColSpan/RowSpan values from the structure tree
@@ -290,7 +297,7 @@ async def make_pdf_accessible(input_pdf: str, output_pdf: str | None = None) -> 
     accessify_server = create_sdk_mcp_server(
         name="accessify",
         version="1.0.0",
-        tools=[extract_elements, apply_annotations, verify_accessibility_tool, get_table_spans_tool],
+        tools=[extract_elements, apply_annotations, verify_accessibility_tool, get_table_spans_tool, verify_reading_order_tool],
     )
 
     # Configure the agent
@@ -302,6 +309,7 @@ async def make_pdf_accessible(input_pdf: str, output_pdf: str | None = None) -> 
             "mcp__accessify__apply_annotations",
             "mcp__accessify__verify_accessibility",
             "mcp__accessify__get_table_spans",
+            "mcp__accessify__verify_reading_order",
             "Read",  # Built-in tool for PDF visual analysis
         ],
         permission_mode="bypassPermissions",
