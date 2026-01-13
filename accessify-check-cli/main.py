@@ -41,6 +41,7 @@ from tools import (
     check_pdf_reading_order,
     check_pdf_all,
     get_table_spans_tool,
+    verify_visual_reading_order,
 )
 
 # Load environment variables
@@ -169,21 +170,28 @@ Use one of these status values for each rule:
 - `check_pdf_all` - Run all checks at once (useful for quick overview)
 - `get_table_spans` - Get tagged ColSpan/RowSpan values from PDF structure tree
 - `Read` - Built-in tool to visually examine the PDF
+- `verify_visual_reading_order` - Compares structure tree reading order against visual layout (returns PDF image + structure order for visual verification)
 
 ## Workflow
 
 1. Call `check_pdf_all` to get an overview of all checks
-2. Use `Read` to visually examine the PDF - this is REQUIRED, not optional
-3. For tables: Look for cells that visually span multiple columns or rows (merged cells). Common examples:
+2. Call `verify_visual_reading_order` to check the reading order - this is REQUIRED
+   - This tool shows you the structure tree reading order and a rendered PDF image
+   - Compare the structure order against the visual layout
+   - Mark "Logical Reading Order" as:
+     - **Failed** if the structure order does NOT match visual reading flow (e.g., table cells read before headings that visually appear first)
+     - **Passed** if structure order matches visual top-to-bottom, left-to-right flow
+3. Use `Read` to visually examine the PDF for other manual check items
+4. For tables: Look for cells that visually span multiple columns or rows (merged cells). Common examples:
    - Group headers like "Exams" spanning over "Exam 1", "Exam 2", "Final"
    - Row headers spanning multiple rows
    - "Total" cells spanning columns
-4. If you see ANY visually merged cells, you MUST call `get_table_spans` to verify the tagged ColSpan/RowSpan values match
-5. Mark "Merged cell spans" as:
+5. If you see ANY visually merged cells, you MUST call `get_table_spans` to verify the tagged ColSpan/RowSpan values match
+6. Mark "Merged cell spans" as:
    - **Failed** if visual merged cells exist but tags show colspan=1/rowspan=1 for all cells
    - **Failed** if the tagged span values don't match the visual layout
    - **Passed** only if all visual merged cells have correct matching ColSpan/RowSpan tags, OR if there are no merged cells
-6. Generate and return the complete markdown report as your final message
+7. Generate and return the complete markdown report as your final message
 
 IMPORTANT: Do NOT use the Write tool. Return the report directly as text.
 IMPORTANT: You MUST use the Read tool to view the PDF and MUST call get_table_spans if any tables have visually merged cells.
@@ -222,6 +230,7 @@ async def check_pdf_accessibility(input_pdf: str) -> dict[str, Any]:
             check_pdf_reading_order,
             check_pdf_all,
             get_table_spans_tool,
+            verify_visual_reading_order,
         ],
     )
 
@@ -240,6 +249,7 @@ async def check_pdf_accessibility(input_pdf: str) -> dict[str, Any]:
             "mcp__accessify-check__check_pdf_reading_order",
             "mcp__accessify-check__check_pdf_all",
             "mcp__accessify-check__get_table_spans",
+            "mcp__accessify-check__verify_visual_reading_order",
             "Read",
         ],
         permission_mode="bypassPermissions",

@@ -8,6 +8,7 @@ dependencies = [
     "claude-agent-sdk>=0.1.19",
     "accessify-core",
     "python-dotenv>=1.0.0",
+    "pikepdf>=8.0.0",
 ]
 
 [tool.uv.sources]
