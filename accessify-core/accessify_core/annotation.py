@@ -523,13 +523,16 @@ def build_structure_tree(pdf: Pdf, elements: List[AnnotatedElement]) -> None:
         if elem.role == "TH":
             # Determine scope - use element's scope if specified, otherwise default to Column
             scope_value = "/Row" if elem.scope == "Row" else "/Column"
-            # Create attribute dictionary for Scope and span attributes
+            # Create attribute dictionary for Scope (and span attributes only if > 1)
             attrs = Dictionary({
                 "/O": Name("/Table"),  # Owner is Table
                 "/Scope": Name(scope_value),
-                "/ColSpan": elem.colspan,  # Number of columns this cell spans
-                "/RowSpan": elem.rowspan,  # Number of rows this cell spans
             })
+            # Only add span attributes if they're greater than 1
+            if elem.colspan > 1:
+                attrs["/ColSpan"] = elem.colspan
+            if elem.rowspan > 1:
+                attrs["/RowSpan"] = elem.rowspan
             struct_elem["/A"] = attrs
         
         # Add span attributes for table data cells (TD) if they span multiple rows/cols
