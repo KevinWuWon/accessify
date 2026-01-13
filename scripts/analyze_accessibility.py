@@ -773,11 +773,18 @@ def deep_compare(analysis1: dict, analysis2: dict, label1: str, label2: str):
 
 
 if __name__ == "__main__":
-    pdf1 = "outputs/syllabus7.pdf"
-    pdf2 = "samples/syllabus_accessible.pdf"
+    import sys
+    
+    if len(sys.argv) < 3:
+        print("Usage: python analyze_accessibility.py <pdf1> <pdf2>")
+        print("Example: python analyze_accessibility.py outputs/syllabus8.pdf samples/syllabus_accessible.pdf")
+        sys.exit(1)
+    
+    pdf1 = sys.argv[1]
+    pdf2 = sys.argv[2]
 
     print("Analyzing PDFs...\n")
     analysis1 = full_analysis(pdf1)
     analysis2 = full_analysis(pdf2)
 
-    deep_compare(analysis1, analysis2, "syllabus7.pdf", "syllabus_accessible.pdf")
+    deep_compare(analysis1, analysis2, Path(pdf1).name, Path(pdf2).name)

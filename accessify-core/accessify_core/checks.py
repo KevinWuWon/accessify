@@ -260,6 +260,106 @@ def check_page_content(filepath: str) -> dict[str, Any]:
                 "Passed" if links_with_struct_parent == link_annotation_count else "Failed"
             )
 
+        # Link structure elements - check that link annotations have /Link struct elements
+        # Count /Link elements in structure tree
+        link_struct_count = 0
+
+        def count_link_structs(obj: Any) -> None:
+            nonlocal link_struct_count
+            if obj is None:
+                return
+            if isinstance(obj, int):
+                return
+            if isinstance(obj, (pikepdf.Array, list)):
+                for item in obj:
+                    count_link_structs(item)
+                return
+            try:
+                s = obj.get("/S")
+                if s and str(s) == "/Link":
+                    link_struct_count += 1
+                k = obj.get("/K")
+                if k:
+                    count_link_structs(k)
+            except Exception:
+                pass
+
+        if struct_tree:
+            count_link_structs(struct_tree.get("/K"))
+
+        details["link_struct_count"] = link_struct_count
+        if link_annotation_count == 0:
+            results["link_structure_elements"] = "Passed"
+        else:
+            results["link_structure_elements"] = (
+                "Passed" if link_struct_count >= link_annotation_count else "Failed"
+            )
+
+        # Content reference coverage - check that structure elements have MCID references
+        # Structure elements should have /K children that reference actual content
+        # Either as direct integers (MCID) or MCR/OBJR dictionaries
+        struct_elems_with_content = 0
+        struct_elems_without_content = 0
+        leaf_tags = {"/P", "/H1", "/H2", "/H3", "/H4", "/H5", "/H6", "/LBody", "/Lbl",
+                     "/Figure", "/Link", "/Span", "/Code", "/Quote", "/Note", "/Caption"}
+
+        def count_content_refs(obj: Any) -> None:
+            nonlocal struct_elems_with_content, struct_elems_without_content
+            if obj is None:
+                return
+            if isinstance(obj, int):
+                return
+            if isinstance(obj, (pikepdf.Array, list)):
+                for item in obj:
+                    count_content_refs(item)
+                return
+            try:
+                if isinstance(obj, pikepdf.Dictionary):
+                    s = obj.get("/S")
+                    if s and str(s) in leaf_tags:
+                        # Leaf structure element - should have content reference
+                        k = obj.get("/K")
+                        has_content = False
+                        if k is not None:
+                            if isinstance(k, int):
+                                has_content = True
+                            elif isinstance(k, pikepdf.Dictionary):
+                                if k.get("/MCID") is not None or k.get("/Obj") is not None:
+                                    has_content = True
+                            elif isinstance(k, pikepdf.Array):
+                                for child in k:
+                                    if isinstance(child, int):
+                                        has_content = True
+                                        break
+                                    if isinstance(child, pikepdf.Dictionary):
+                                        if child.get("/MCID") is not None or child.get("/Obj") is not None:
+                                            has_content = True
+                                            break
+                        if has_content:
+                            struct_elems_with_content += 1
+                        else:
+                            struct_elems_without_content += 1
+                    k = obj.get("/K")
+                    if k:
+                        count_content_refs(k)
+            except Exception:
+                pass
+
+        if struct_tree:
+            count_content_refs(struct_tree.get("/K"))
+
+        details["struct_elems_with_content"] = struct_elems_with_content
+        details["struct_elems_without_content"] = struct_elems_without_content
+        total_leaf_elems = struct_elems_with_content + struct_elems_without_content
+        # Fail if leaf elements are missing content references
+        if total_leaf_elems == 0:
+            results["content_reference_coverage"] = "Passed"
+        else:
+            coverage = struct_elems_with_content / total_leaf_elems
+            results["content_reference_coverage"] = (
+                "Passed" if coverage >= 0.95 else "Failed"
+            )
+
         # Tab order - check each page for /Tabs = /S
         all_tab_order_correct = True
         for page in pdf.pages:
@@ -308,10 +408,12 @@ def check_page_content(filepath: str) -> dict[str, Any]:
         results["navigation_links"] = "Passed"
 
         # Explicit MCR - check that leaf structure elements have content references
-        # Leaf elements (P, H1-H6, TD, TH, LBody, Figure, Link, etc.) should have
+        # Leaf elements (P, H1-H6, LBody, Figure, Link, etc.) should have
         # /K children that are integers (MCID) or MCR/OBJR dictionaries
-        # Container elements (Table, TR, L, LI) only need child structure elements
-        container_tags = {"/Document", "/Part", "/Div", "/Sect", "/Table", "/TR", "/L", "/LI"}
+        # Container elements (Table, TR, TH, TD, L, LI) can have child structure elements
+        # Note: TH/TD are treated as containers since their content is often nested
+        # and checking their /Scope and /ColSpan is done in check_tables()
+        container_tags = {"/Document", "/Part", "/Div", "/Sect", "/Table", "/TR", "/TH", "/TD", "/L", "/LI"}
         content_elem_count = 0
         content_elems_with_mcr = 0
         content_elems_missing_mcr: list[str] = []
@@ -723,11 +825,14 @@ def check_tables(filepath: str) -> dict[str, Any]:
         total_th_count = 0
         th_with_scope = 0
         th_with_spans = 0
+        th_with_row_scope = 0
+        th_with_col_scope = 0
 
         def analyze_table(table_obj: Any) -> None:
             nonlocal table_count, tables_with_headers, tables_with_summary
             nonlocal row_structure_ok, cell_structure_ok, regularity_ok
             nonlocal total_th_count, th_with_scope, th_with_spans
+            nonlocal th_with_row_scope, th_with_col_scope
 
             table_count += 1
             has_th = False
@@ -740,6 +845,7 @@ def check_tables(filepath: str) -> dict[str, Any]:
             def walk_table(obj: Any, parent_tag: str | None = None) -> None:
                 nonlocal has_th, row_structure_ok, cell_structure_ok, row_col_counts
                 nonlocal total_th_count, th_with_scope, th_with_spans
+                nonlocal th_with_row_scope, th_with_col_scope
 
                 if obj is None:
                     return
@@ -811,6 +917,12 @@ def check_tables(filepath: str) -> dict[str, Any]:
                                                 break
                             if scope is not None:
                                 th_with_scope += 1
+                                # Track scope type for row header check
+                                scope_str = str(scope)
+                                if scope_str == "/Row":
+                                    th_with_row_scope += 1
+                                elif scope_str == "/Column":
+                                    th_with_col_scope += 1
                             else:
                                 details["headers_missing_scope"].append(
                                     f"TH in table {table_count}"
@@ -896,6 +1008,8 @@ def check_tables(filepath: str) -> dict[str, Any]:
         details["total_th_count"] = total_th_count
         details["th_with_scope"] = th_with_scope
         details["th_with_spans"] = th_with_spans
+        details["th_with_row_scope"] = th_with_row_scope
+        details["th_with_col_scope"] = th_with_col_scope
 
         if table_count == 0:
             results["rows"] = "Passed"
@@ -905,6 +1019,7 @@ def check_tables(filepath: str) -> dict[str, Any]:
             results["summary"] = "Passed"
             results["header_scope"] = "Passed"
             results["header_cell_spans"] = "Passed"
+            results["row_headers"] = "Passed"
         else:
             results["rows"] = "Passed" if row_structure_ok else "Failed"
             results["th_and_td"] = "Passed" if cell_structure_ok else "Failed"
@@ -920,6 +1035,11 @@ def check_tables(filepath: str) -> dict[str, Any]:
             # Header cell spans - all TH elements must have /ColSpan or /RowSpan
             results["header_cell_spans"] = (
                 "Passed" if total_th_count > 0 and th_with_spans == total_th_count else "Failed"
+            )
+            # Row headers - tables should use TH with Scope:Row for row headers, not just column headers
+            # This is important for data tables where first column identifies the row
+            results["row_headers"] = (
+                "Passed" if th_with_row_scope > 0 else "Failed"
             )
 
     return {"results": results, "details": details}

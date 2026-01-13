@@ -94,6 +94,8 @@ The checker found problems which may prevent the document from being fully acces
 |-----------|--------|-------------|
 | Tagged content | [status] | All page content is tagged |
 | Tagged annotations | [status] | All annotations are tagged |
+| Link structure elements | [status] | Link annotations have corresponding Link structure elements |
+| Content reference coverage | [status] | Leaf structure elements have content references (MCIDs) |
 | Tab order | [status] | Tab order is consistent with structure order |
 | Character encoding | [status] | Reliable character encoding is provided |
 | Tagged multimedia | [status] | All multimedia objects are tagged |
@@ -128,6 +130,7 @@ The checker found problems which may prevent the document from being fully acces
 | Headers | [status] | Tables should have headers |
 | Regularity | [status] | Tables must contain the same number of columns in each row and rows in each column |
 | Summary | [status] | Tables must have a summary |
+| Row headers | [status] | Tables use TH with Scope:Row for row headers |
 
 ### Lists
 

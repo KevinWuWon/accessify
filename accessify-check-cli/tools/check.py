@@ -70,8 +70,8 @@ async def check_pdf_document(args: dict[str, Any]) -> dict[str, Any]:
 
 @tool(
     "check_pdf_page_content",
-    "Check page content accessibility: tagged content, annotations, tab order, "
-    "encoding, multimedia, scripts, timed responses, navigation.",
+    "Check page content accessibility: tagged content, annotations, link structure elements, "
+    "untagged structure elements, tab order, encoding, multimedia, scripts, timed responses, navigation.",
     {"pdf_path": str},
 )
 async def check_pdf_page_content(args: dict[str, Any]) -> dict[str, Any]:
@@ -126,7 +126,8 @@ async def check_pdf_alt_text(args: dict[str, Any]) -> dict[str, Any]:
 
 @tool(
     "check_pdf_tables",
-    "Check table structure: rows (TR), cells (TH/TD), headers, regularity, summary.",
+    "Check table structure: rows (TR), cells (TH/TD), headers, regularity, summary, "
+    "header scope, header cell spans, and row headers (TH with Scope:Row).",
     {"pdf_path": str},
 )
 async def check_pdf_tables(args: dict[str, Any]) -> dict[str, Any]:
