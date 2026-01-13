@@ -11,8 +11,8 @@ accessify/
 ├── accessify-check-cli/  # Claude Agent SDK app for accessibility checking
 ├── accessify-server/     # Web server (if applicable)
 ├── accessify-web/        # Frontend (if applicable)
-├── samples/              # Input PDFs for testing
-├── outputs/              # Generated accessible PDFs and reports
+├── samples/              # Input PDFs for testing. foo.pdf is an input; foo_accessible.pdf is a ground truth accessible version of it.
+├── outputs/              # Generated accessible PDFs and reports. Should be numbered in ascending order.
 ├── scripts/              # Helper scripts to do analysis
 ```
 
