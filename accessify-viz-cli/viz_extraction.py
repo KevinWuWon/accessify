@@ -1,0 +1,399 @@
+"""PDF data extraction for visualization."""
+
+from __future__ import annotations
+
+import base64
+from pathlib import Path
+from typing import Any
+
+import pikepdf
+import pdfplumber
+
+
+def get_object_value(obj: Any) -> Any:
+    """Recursively extract Python values from pikepdf objects."""
+    if obj is None:
+        return None
+    if isinstance(obj, pikepdf.String):
+        return str(obj)
+    if isinstance(obj, pikepdf.Name):
+        return str(obj).lstrip("/")
+    if isinstance(obj, (int, float, bool)):
+        return obj
+    if isinstance(obj, pikepdf.Array):
+        return [get_object_value(item) for item in obj]
+    if isinstance(obj, pikepdf.Dictionary):
+        return {str(k).lstrip("/"): get_object_value(v) for k, v in obj.items()}
+    if isinstance(obj, pikepdf.Stream):
+        return f"<Stream: {len(obj.read_bytes())} bytes>"
+    try:
+        return str(obj)
+    except Exception:
+        return f"<{type(obj).__name__}>"
+
+
+def extract_structure_tree(pdf: pikepdf.Pdf) -> list[dict]:
+    """Extract the complete structure tree with all attributes."""
+    struct_tree_root = pdf.Root.get("/StructTreeRoot")
+    if not struct_tree_root:
+        return []
+
+    def extract_element(obj: Any, depth: int = 0) -> dict | None:
+        if depth > 100:
+            return {"error": "max depth exceeded"}
+
+        if not isinstance(obj, pikepdf.Dictionary):
+            if isinstance(obj, int):
+                return {"type": "MCR", "mcid": obj}
+            if isinstance(obj, pikepdf.Dictionary) and "/MCID" in obj:
+                return {"type": "MCR", "mcid": int(obj["/MCID"])}
+            return None
+
+        element: dict[str, Any] = {"depth": depth}
+
+        # Structure type (tag name)
+        if "/S" in obj:
+            element["tag"] = str(obj["/S"]).lstrip("/")
+
+        # Title
+        if "/T" in obj:
+            element["title"] = str(obj["/T"])
+
+        # Alt text
+        if "/Alt" in obj:
+            element["alt"] = str(obj["/Alt"])
+
+        # Actual text
+        if "/ActualText" in obj:
+            element["actualText"] = str(obj["/ActualText"])
+
+        # Language
+        if "/Lang" in obj:
+            element["lang"] = str(obj["/Lang"])
+
+        # ID
+        if "/ID" in obj:
+            element["id"] = get_object_value(obj["/ID"])
+
+        # Attributes
+        if "/A" in obj:
+            attrs = obj["/A"]
+            if isinstance(attrs, pikepdf.Array):
+                element["attributes"] = [get_object_value(a) for a in attrs]
+            else:
+                element["attributes"] = get_object_value(attrs)
+
+        # Page reference
+        if "/Pg" in obj:
+            try:
+                page_obj = obj["/Pg"]
+                for i, page in enumerate(pdf.pages):
+                    if page.obj == page_obj:
+                        element["page"] = i + 1
+                        break
+            except Exception:
+                pass
+
+        # Extract MCIDs from K
+        kids = obj.get("/K")
+        mcids = []
+        if kids is not None:
+            if isinstance(kids, int):
+                mcids.append(kids)
+            elif isinstance(kids, pikepdf.Dictionary):
+                mcid = kids.get("/MCID")
+                if mcid is not None:
+                    mcids.append(int(mcid))
+            elif isinstance(kids, pikepdf.Array):
+                for item in kids:
+                    if isinstance(item, int):
+                        mcids.append(item)
+                    elif isinstance(item, pikepdf.Dictionary):
+                        mcid = item.get("/MCID")
+                        if mcid is not None:
+                            mcids.append(int(mcid))
+        if mcids:
+            element["mcids"] = mcids
+
+        # Children
+        if kids is not None:
+            element["children"] = []
+            if isinstance(kids, pikepdf.Array):
+                for kid in kids:
+                    try:
+                        if isinstance(kid, pikepdf.Object) and not isinstance(
+                            kid, (pikepdf.Dictionary, pikepdf.Array, int)
+                        ):
+                            kid = pdf.get_object(kid)
+                        child = extract_element(kid, depth + 1)
+                        if child:
+                            element["children"].append(child)
+                    except Exception:
+                        pass
+            elif isinstance(kids, pikepdf.Dictionary):
+                child = extract_element(kids, depth + 1)
+                if child:
+                    element["children"].append(child)
+            elif isinstance(kids, int):
+                element["children"].append({"type": "MCR", "mcid": kids})
+            else:
+                try:
+                    resolved = pdf.get_object(kids)
+                    child = extract_element(resolved, depth + 1)
+                    if child:
+                        element["children"].append(child)
+                except Exception:
+                    pass
+
+            # Remove empty children list
+            if not element["children"]:
+                del element["children"]
+
+        return element
+
+    # Get root element(s)
+    root_kids = struct_tree_root.get("/K")
+    if root_kids is None:
+        return []
+
+    elements = []
+    if isinstance(root_kids, pikepdf.Array):
+        for kid in root_kids:
+            try:
+                if isinstance(kid, pikepdf.Object) and not isinstance(
+                    kid, (pikepdf.Dictionary, pikepdf.Array)
+                ):
+                    kid = pdf.get_object(kid)
+                elem = extract_element(kid, 0)
+                if elem:
+                    elements.append(elem)
+            except Exception:
+                pass
+    else:
+        try:
+            if isinstance(root_kids, pikepdf.Object) and not isinstance(
+                root_kids, (pikepdf.Dictionary, pikepdf.Array)
+            ):
+                root_kids = pdf.get_object(root_kids)
+            elem = extract_element(root_kids, 0)
+            if elem:
+                elements.append(elem)
+        except Exception:
+            pass
+
+    return elements
+
+
+def extract_bookmarks(pdf: pikepdf.Pdf) -> list[dict]:
+    """Extract the bookmark/outline tree."""
+    outlines_root = pdf.Root.get("/Outlines")
+    if not outlines_root:
+        return []
+
+    def extract_outline(obj: Any, depth: int = 0) -> dict | None:
+        if not obj or not isinstance(obj, pikepdf.Dictionary):
+            return None
+        if depth > 100:
+            return {"error": "max depth"}
+
+        outline: dict[str, Any] = {"depth": depth}
+
+        if "/Title" in obj:
+            outline["title"] = str(obj["/Title"])
+
+        if "/Dest" in obj:
+            dest = get_object_value(obj["/Dest"])
+            outline["dest"] = dest
+
+        if "/A" in obj:
+            action = get_object_value(obj["/A"])
+            outline["action"] = action
+
+        if "/C" in obj:
+            outline["color"] = get_object_value(obj["/C"])
+
+        if "/F" in obj:
+            flags = int(obj["/F"])
+            outline["italic"] = bool(flags & 1)
+            outline["bold"] = bool(flags & 2)
+
+        # Children
+        first = obj.get("/First")
+        if first:
+            outline["children"] = []
+            current = first
+            seen = set()
+            while current and id(current) not in seen:
+                seen.add(id(current))
+                try:
+                    if isinstance(current, pikepdf.Object) and not isinstance(
+                        current, pikepdf.Dictionary
+                    ):
+                        current = pdf.get_object(current)
+                    child = extract_outline(current, depth + 1)
+                    if child:
+                        outline["children"].append(child)
+                    current = (
+                        current.get("/Next")
+                        if isinstance(current, pikepdf.Dictionary)
+                        else None
+                    )
+                except Exception:
+                    break
+
+        return outline
+
+    result = extract_outline(outlines_root)
+    # Return children of root (skip the /Outlines container itself)
+    if result and "children" in result:
+        return result["children"]
+    return []
+
+
+def extract_annotations(pdf: pikepdf.Pdf) -> list[dict]:
+    """Extract all annotations with their positions."""
+    annotations = []
+
+    for page_num, page in enumerate(pdf.pages, 1):
+        annots = page.get("/Annots")
+        if not annots:
+            continue
+
+        for annot_ref in annots:
+            try:
+                annot = (
+                    annot_ref
+                    if isinstance(annot_ref, pikepdf.Dictionary)
+                    else pdf.get_object(annot_ref)
+                )
+                annot_info: dict[str, Any] = {"page": page_num}
+
+                if "/Subtype" in annot:
+                    annot_info["subtype"] = str(annot["/Subtype"]).lstrip("/")
+
+                if "/Rect" in annot:
+                    rect = get_object_value(annot["/Rect"])
+                    if rect and len(rect) == 4:
+                        annot_info["rect"] = rect
+
+                if "/Contents" in annot:
+                    annot_info["contents"] = str(annot["/Contents"])
+
+                if "/A" in annot:
+                    action = get_object_value(annot["/A"])
+                    if isinstance(action, dict) and "URI" in action:
+                        annot_info["uri"] = action["URI"]
+
+                if "/StructParent" in annot:
+                    annot_info["structParent"] = int(annot["/StructParent"])
+
+                annotations.append(annot_info)
+            except Exception:
+                pass
+
+    return annotations
+
+
+def extract_images_with_positions(pdf_path: str) -> list[dict]:
+    """Extract image positions using pdfplumber."""
+    images = []
+
+    with pdfplumber.open(pdf_path) as pdf:
+        for page_num, page in enumerate(pdf.pages, 1):
+            page_images = page.images
+            for img in page_images:
+                images.append(
+                    {
+                        "page": page_num,
+                        "name": img.get("name", ""),
+                        "rect": [
+                            img.get("x0", 0),
+                            img.get("top", 0),
+                            img.get("x1", 0),
+                            img.get("bottom", 0),
+                        ],
+                        "width": img.get("width", 0),
+                        "height": img.get("height", 0),
+                    }
+                )
+
+    return images
+
+
+def extract_page_info(pdf: pikepdf.Pdf) -> list[dict]:
+    """Extract page dimensions and properties."""
+    pages = []
+
+    for i, page in enumerate(pdf.pages, 1):
+        page_info: dict[str, Any] = {"pageNum": i}
+
+        # MediaBox defines page size
+        media_box = page.get("/MediaBox")
+        if media_box:
+            box = get_object_value(media_box)
+            if box and len(box) == 4:
+                page_info["width"] = box[2] - box[0]
+                page_info["height"] = box[3] - box[1]
+
+        # CropBox may define visible area
+        crop_box = page.get("/CropBox")
+        if crop_box:
+            box = get_object_value(crop_box)
+            if box and len(box) == 4:
+                page_info["cropBox"] = box
+
+        # Rotation
+        rotate = page.get("/Rotate")
+        if rotate:
+            page_info["rotate"] = int(rotate)
+
+        pages.append(page_info)
+
+    return pages
+
+
+def extract_metadata(pdf: pikepdf.Pdf) -> dict:
+    """Extract document metadata."""
+    metadata: dict[str, Any] = {}
+
+    # Title
+    if pdf.docinfo and "/Title" in pdf.docinfo:
+        metadata["title"] = str(pdf.docinfo["/Title"])
+
+    # Language
+    if "/Lang" in pdf.Root:
+        metadata["lang"] = str(pdf.Root["/Lang"])
+
+    # Check if tagged
+    mark_info = pdf.Root.get("/MarkInfo")
+    if mark_info:
+        marked = mark_info.get("/Marked")
+        metadata["tagged"] = bool(marked) if marked else False
+
+    # Page count
+    metadata["pageCount"] = len(pdf.pages)
+
+    return metadata
+
+
+def extract_for_visualization(pdf_path: str) -> dict:
+    """Extract all data needed for visualization."""
+    result: dict[str, Any] = {
+        "filename": Path(pdf_path).name,
+    }
+
+    with pikepdf.Pdf.open(pdf_path) as pdf:
+        result["metadata"] = extract_metadata(pdf)
+        result["structureTree"] = extract_structure_tree(pdf)
+        result["bookmarks"] = extract_bookmarks(pdf)
+        result["pages"] = extract_page_info(pdf)
+        result["annotations"] = extract_annotations(pdf)
+
+    # Extract images with positions using pdfplumber
+    result["images"] = extract_images_with_positions(pdf_path)
+
+    # Encode PDF as base64 for embedding
+    pdf_bytes = Path(pdf_path).read_bytes()
+    result["pdfBase64"] = base64.b64encode(pdf_bytes).decode("ascii")
+
+    return result

@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Accessibility - {$ filename $}</title>
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..900;1,9..144,300..900&family=JetBrains+Mono:wght@400;500;600&family=Source+Sans+3:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+
+    <style>
+        :root {
+            /* Color Palette - Technical Editorial Light Theme */
+            --bg-page: #FDFCFA;
+            --bg-card: #FFFFFF;
+            --bg-subtle: #F7F5F2;
+            --bg-hover: #F0EDE8;
+            --border: #E8E4DE;
+            --border-light: #F0EDE8;
+            --text-primary: #1A1612;
+            --text-secondary: #6B6560;
+            --text-muted: #9C9690;
+
+            /* Tag Colors */
+            --tag-document: #6366F1;
+            --tag-heading: #0891B2;
+            --tag-paragraph: #64748B;
+            --tag-table: #DB2777;
+            --tag-list: #059669;
+            --tag-figure: #7C3AED;
+            --tag-link: #2563EB;
+            --tag-span: #78716C;
+            --tag-mcr: #A3A3A3;
+            --tag-other: #9CA3AF;
+
+            /* Typography */
+            --font-display: 'Fraunces', Georgia, serif;
+            --font-body: 'Source Sans 3', -apple-system, sans-serif;
+            --font-mono: 'JetBrains Mono', 'SF Mono', monospace;
+
+            /* Shadows */
+            --shadow-sm: 0 1px 2px rgba(26, 22, 18, 0.04);
+            --shadow-md: 0 4px 12px rgba(26, 22, 18, 0.06);
+            --shadow-lg: 0 8px 24px rgba(26, 22, 18, 0.08);
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            height: 100%;
+        }
+
+        body {
+            font-family: var(--font-body);
+            font-size: 14px;
+            line-height: 1.5;
+            color: var(--text-primary);
+            background: var(--bg-page);
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 400 400' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+            background-blend-mode: overlay;
+        }
+
+        #app {
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Header */
+        .header {
+            background: var(--bg-card);
+            border-bottom: 1px solid var(--border);
+            padding: 16px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .header h1 {
+            font-family: var(--font-display);
+            font-size: 20px;
+            font-weight: 500;
+            color: var(--text-primary);
+            letter-spacing: -0.02em;
+        }
+
+        .header-meta {
+            display: flex;
+            gap: 16px;
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .header-meta span {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        /* Tabs */
+        .tabs {
+            background: var(--bg-card);
+            border-bottom: 1px solid var(--border);
+            padding: 0 24px;
+            display: flex;
+            gap: 4px;
+        }
+
+        .tab {
+            padding: 12px 20px;
+            font-family: var(--font-body);
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            background: none;
+            border: none;
+            cursor: pointer;
+            position: relative;
+            transition: color 0.15s ease;
+        }
+
+        .tab:hover {
+            color: var(--text-primary);
+        }
+
+        .tab.active {
+            color: var(--text-primary);
+        }
+
+        .tab.active::after {
+            content: '';
+            position: absolute;
+            bottom: -1px;
+            left: 0;
+            right: 0;
+            height: 2px;
+            background: var(--tag-document);
+            border-radius: 2px 2px 0 0;
+        }
+
+        /* Main Content */
+        .main {
+            flex: 1;
+            overflow: hidden;
+            display: flex;
+        }
+
+        .panel {
+            flex: 1;
+            overflow: auto;
+            padding: 24px;
+        }
+
+        /* Structure Tree */
+        .tree-container {
+            background: var(--bg-card);
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            box-shadow: var(--shadow-md);
+            overflow: hidden;
+        }
+
+        .tree-header {
+            padding: 16px 20px;
+            border-bottom: 1px solid var(--border-light);
+            background: var(--bg-subtle);
+        }
+
+        .tree-header h2 {
+            font-family: var(--font-display);
+            font-size: 16px;
+            font-weight: 500;
+            color: var(--text-primary);
+        }
+
+        .tree-content {
+            padding: 12px 0;
+        }
+
+        .tree-node {
+            position: relative;
+        }
+
+        .tree-node-row {
+            display: flex;
+            align-items: flex-start;
+            padding: 6px 20px 6px 0;
+            cursor: pointer;
+            transition: background 0.1s ease;
+            gap: 8px;
+        }
+
+        .tree-node-row:hover {
+            background: var(--bg-hover);
+        }
+
+        .tree-indent {
+            display: flex;
+            flex-shrink: 0;
+        }
+
+        .tree-guide {
+            width: 20px;
+            position: relative;
+        }
+
+        .tree-guide::before {
+            content: '';
+            position: absolute;
+            left: 10px;
+            top: 0;
+            bottom: 0;
+            width: 1px;
+            background: var(--border);
+        }
+
+        .tree-guide.last::before {
+            bottom: 50%;
+        }
+
+        .tree-guide::after {
+            content: '';
+            position: absolute;
+            left: 10px;
+            top: 50%;
+            width: 8px;
+            height: 1px;
+            background: var(--border);
+        }
+
+        .tree-toggle {
+            width: 20px;
+            height: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            color: var(--text-muted);
+            font-size: 10px;
+            transition: transform 0.15s ease;
+        }
+
+        .tree-toggle.expanded {
+            transform: rotate(90deg);
+        }
+
+        .tree-toggle.hidden {
+            visibility: hidden;
+        }
+
+        /* Tag Badges */
+        .tag-badge {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            font-weight: 500;
+            padding: 2px 8px;
+            border-radius: 4px;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 1px 2px rgba(0,0,0,0.05);
+        }
+
+        .tag-badge.document { background: color-mix(in srgb, var(--tag-document) 15%, white); color: var(--tag-document); }
+        .tag-badge.heading { background: color-mix(in srgb, var(--tag-heading) 15%, white); color: var(--tag-heading); }
+        .tag-badge.paragraph { background: color-mix(in srgb, var(--tag-paragraph) 15%, white); color: var(--tag-paragraph); }
+        .tag-badge.table { background: color-mix(in srgb, var(--tag-table) 15%, white); color: var(--tag-table); }
+        .tag-badge.list { background: color-mix(in srgb, var(--tag-list) 15%, white); color: var(--tag-list); }
+        .tag-badge.figure { background: color-mix(in srgb, var(--tag-figure) 15%, white); color: var(--tag-figure); }
+        .tag-badge.link { background: color-mix(in srgb, var(--tag-link) 15%, white); color: var(--tag-link); }
+        .tag-badge.span { background: color-mix(in srgb, var(--tag-span) 15%, white); color: var(--tag-span); }
+        .tag-badge.mcr { background: var(--bg-subtle); color: var(--text-muted); }
+        .tag-badge.other { background: var(--bg-subtle); color: var(--text-secondary); }
+
+        .node-details {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .node-attr {
+            font-size: 12px;
+            color: var(--text-secondary);
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .node-attr-label {
+            color: var(--text-muted);
+        }
+
+        .node-attr-value {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            background: var(--bg-subtle);
+            padding: 1px 6px;
+            border-radius: 3px;
+        }
+
+        .node-children {
+            display: none;
+        }
+
+        .node-children.expanded {
+            display: block;
+        }
+
+        /* Bookmarks */
+        .bookmarks-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .bookmark-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 12px 16px;
+            box-shadow: var(--shadow-sm);
+            transition: box-shadow 0.15s ease, transform 0.15s ease;
+        }
+
+        .bookmark-card:hover {
+            box-shadow: var(--shadow-md);
+            transform: translateY(-1px);
+        }
+
+        .bookmark-title {
+            font-family: var(--font-body);
+            font-size: 14px;
+            font-weight: 500;
+            color: var(--text-primary);
+        }
+
+        .bookmark-title.bold {
+            font-weight: 600;
+        }
+
+        .bookmark-title.italic {
+            font-style: italic;
+        }
+
+        .bookmark-dest {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 4px;
+        }
+
+        .bookmark-children {
+            margin-top: 8px;
+            margin-left: 16px;
+            padding-left: 16px;
+            border-left: 2px solid var(--border-light);
+        }
+
+        /* Overlay View */
+        .overlay-container {
+            display: flex;
+            flex-direction: column;
+            height: 100%;
+        }
+
+        .overlay-toolbar {
+            background: var(--bg-card);
+            border-bottom: 1px solid var(--border);
+            padding: 12px 20px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .overlay-toolbar label {
+            font-size: 13px;
+            color: var(--text-secondary);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .overlay-toolbar select {
+            font-family: var(--font-body);
+            font-size: 13px;
+            padding: 6px 12px;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: var(--bg-card);
+            color: var(--text-primary);
+        }
+
+        .overlay-toolbar input[type="range"] {
+            width: 120px;
+        }
+
+        .overlay-viewport {
+            flex: 1;
+            overflow: auto;
+            padding: 24px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .page-wrapper {
+            position: relative;
+            box-shadow: var(--shadow-lg);
+            background: white;
+        }
+
+        .page-wrapper canvas {
+            display: block;
+        }
+
+        .overlay-labels {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            pointer-events: none;
+        }
+
+        .overlay-label {
+            position: absolute;
+            font-family: var(--font-mono);
+            font-size: 9px;
+            font-weight: 500;
+            padding: 2px 5px;
+            border-radius: 3px;
+            white-space: nowrap;
+            pointer-events: auto;
+            cursor: pointer;
+            opacity: 0.9;
+            transition: opacity 0.1s, transform 0.1s;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
+        }
+
+        .overlay-label:hover {
+            opacity: 1;
+            transform: scale(1.05);
+            z-index: 100;
+        }
+
+        .overlay-label.link { background: var(--tag-link); color: white; }
+        .overlay-label.figure { background: var(--tag-figure); color: white; }
+        .overlay-label.heading { background: var(--tag-heading); color: white; }
+        .overlay-label.table { background: var(--tag-table); color: white; }
+        .overlay-label.other { background: var(--tag-other); color: white; }
+
+        /* Empty State */
+        .empty-state {
+            text-align: center;
+            padding: 48px;
+            color: var(--text-muted);
+        }
+
+        .empty-state h3 {
+            font-family: var(--font-display);
+            font-size: 18px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            margin-bottom: 8px;
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: var(--bg-subtle);
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--text-muted);
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <header class="header">
+            <h1>{{ data.filename }}</h1>
+            <div class="header-meta">
+                <span v-if="data.metadata.pageCount">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <polyline points="14,2 14,8 20,8"/>
+                    </svg>
+                    {{ data.metadata.pageCount }} pages
+                </span>
+                <span v-if="data.metadata.tagged">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <polyline points="20,6 9,17 4,12"/>
+                    </svg>
+                    Tagged
+                </span>
+                <span v-if="data.metadata.lang">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10"/>
+                        <line x1="2" y1="12" x2="22" y2="12"/>
+                        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                    </svg>
+                    {{ data.metadata.lang }}
+                </span>
+            </div>
+        </header>
+
+        <nav class="tabs">
+            <button class="tab" :class="{ active: activeTab === 'tree' }" @click="activeTab = 'tree'">
+                Document Tree
+            </button>
+            <button class="tab" :class="{ active: activeTab === 'bookmarks' }" @click="activeTab = 'bookmarks'">
+                Bookmarks
+            </button>
+            <button class="tab" :class="{ active: activeTab === 'overlay' }" @click="activeTab = 'overlay'">
+                Overlay View
+            </button>
+        </nav>
+
+        <main class="main">
+            <!-- Structure Tree Panel -->
+            <div v-show="activeTab === 'tree'" class="panel">
+                <div class="tree-container">
+                    <div class="tree-header">
+                        <h2>Structure Tree</h2>
+                    </div>
+                    <div class="tree-content">
+                        <tree-node
+                            v-for="(node, index) in data.structureTree"
+                            :key="index"
+                            :node="node"
+                            :depth="0"
+                            :is-last="index === data.structureTree.length - 1"
+                        />
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bookmarks Panel -->
+            <div v-show="activeTab === 'bookmarks'" class="panel">
+                <div class="tree-container">
+                    <div class="tree-header">
+                        <h2>Bookmarks / Outline</h2>
+                    </div>
+                    <div class="tree-content" style="padding: 16px 20px;">
+                        <div v-if="data.bookmarks.length === 0" class="empty-state">
+                            <h3>No Bookmarks</h3>
+                            <p>This PDF has no outline/bookmark entries.</p>
+                        </div>
+                        <div v-else class="bookmarks-list">
+                            <bookmark-node
+                                v-for="(bookmark, index) in data.bookmarks"
+                                :key="index"
+                                :bookmark="bookmark"
+                            />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Overlay Panel -->
+            <div v-show="activeTab === 'overlay'" class="panel" style="padding: 0;">
+                <div class="overlay-container">
+                    <div class="overlay-toolbar">
+                        <label>
+                            Page:
+                            <select v-model.number="overlayPage">
+                                <option v-for="p in data.metadata.pageCount" :key="p" :value="p">{{ p }}</option>
+                            </select>
+                        </label>
+                        <label>
+                            Zoom:
+                            <input type="range" min="0.5" max="2" step="0.1" v-model.number="overlayScale">
+                            <span>{{ Math.round(overlayScale * 100) }}%</span>
+                        </label>
+                    </div>
+                    <div class="overlay-viewport">
+                        <div class="page-wrapper" ref="pageWrapper">
+                            <canvas ref="pdfCanvas"></canvas>
+                            <div class="overlay-labels">
+                                <div
+                                    v-for="(label, index) in pageLabels"
+                                    :key="index"
+                                    class="overlay-label"
+                                    :class="label.type"
+                                    :style="label.style"
+                                    :title="label.title"
+                                >
+                                    {{ label.text }}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script type="module">
+        const { createApp, ref, computed, watch, onMounted, nextTick } = Vue;
+
+        // Embedded data
+        const vizData = {$ json_data $};
+
+        // Tag classification helper
+        function getTagClass(tag) {
+            if (!tag) return 'other';
+            const t = tag.toLowerCase();
+            if (t === 'document' || t === 'part' || t === 'sect' || t === 'div' || t === 'article') return 'document';
+            if (t.match(/^h[1-6]$/)) return 'heading';
+            if (t === 'p') return 'paragraph';
+            if (t === 'table' || t === 'tr' || t === 'th' || t === 'td' || t === 'thead' || t === 'tbody') return 'table';
+            if (t === 'l' || t === 'li' || t === 'lbl' || t === 'lbody') return 'list';
+            if (t === 'figure') return 'figure';
+            if (t === 'link') return 'link';
+            if (t === 'span') return 'span';
+            if (t === 'mcr') return 'mcr';
+            return 'other';
+        }
+
+        // Tree Node Component
+        const TreeNode = {
+            name: 'TreeNode',
+            props: ['node', 'depth', 'isLast'],
+            setup(props) {
+                const expanded = ref(props.depth < 2);
+                const hasChildren = computed(() => props.node.children && props.node.children.length > 0);
+                const tagClass = computed(() => getTagClass(props.node.tag || props.node.type));
+
+                const toggle = () => {
+                    if (hasChildren.value) {
+                        expanded.value = !expanded.value;
+                    }
+                };
+
+                // Format attributes for display
+                const displayAttrs = computed(() => {
+                    const attrs = [];
+                    if (props.node.mcids && props.node.mcids.length) {
+                        attrs.push({ label: 'MCID', value: props.node.mcids.join(', ') });
+                    }
+                    if (props.node.alt) {
+                        attrs.push({ label: 'Alt', value: props.node.alt.substring(0, 50) + (props.node.alt.length > 50 ? '...' : '') });
+                    }
+                    if (props.node.title) {
+                        attrs.push({ label: 'Title', value: props.node.title });
+                    }
+                    if (props.node.page) {
+                        attrs.push({ label: 'Page', value: props.node.page });
+                    }
+                    if (props.node.attributes) {
+                        const a = props.node.attributes;
+                        if (a.Scope) attrs.push({ label: 'Scope', value: a.Scope });
+                        if (a.ColSpan) attrs.push({ label: 'ColSpan', value: a.ColSpan });
+                        if (a.RowSpan) attrs.push({ label: 'RowSpan', value: a.RowSpan });
+                        if (a.ListNumbering) attrs.push({ label: 'ListNumbering', value: a.ListNumbering });
+                    }
+                    return attrs;
+                });
+
+                return { expanded, hasChildren, tagClass, toggle, displayAttrs };
+            },
+            template: `
+                <div class="tree-node">
+                    <div class="tree-node-row" @click="toggle">
+                        <span class="tree-indent" v-if="depth > 0">
+                            <span v-for="i in depth" :key="i" class="tree-guide" :class="{ last: i === depth && isLast }"></span>
+                        </span>
+                        <span class="tree-toggle" :class="{ expanded: expanded, hidden: !hasChildren }">&#9654;</span>
+                        <span class="tag-badge" :class="tagClass">{{ node.tag || node.type || '?' }}</span>
+                        <span class="node-details">
+                            <span v-for="attr in displayAttrs" :key="attr.label" class="node-attr">
+                                <span class="node-attr-label">{{ attr.label }}:</span>
+                                <span class="node-attr-value">{{ attr.value }}</span>
+                            </span>
+                        </span>
+                    </div>
+                    <div class="node-children" :class="{ expanded: expanded }" v-if="hasChildren">
+                        <tree-node
+                            v-for="(child, index) in node.children"
+                            :key="index"
+                            :node="child"
+                            :depth="depth + 1"
+                            :is-last="index === node.children.length - 1"
+                        />
+                    </div>
+                </div>
+            `
+        };
+
+        // Bookmark Node Component
+        const BookmarkNode = {
+            name: 'BookmarkNode',
+            props: ['bookmark'],
+            setup(props) {
+                const destText = computed(() => {
+                    if (props.bookmark.dest) {
+                        return Array.isArray(props.bookmark.dest) ? `Page ${props.bookmark.dest[0] || '?'}` : String(props.bookmark.dest);
+                    }
+                    if (props.bookmark.action && props.bookmark.action.D) {
+                        return `Action: ${props.bookmark.action.S || 'GoTo'}`;
+                    }
+                    return '';
+                });
+
+                return { destText };
+            },
+            template: `
+                <div class="bookmark-card">
+                    <div class="bookmark-title" :class="{ bold: bookmark.bold, italic: bookmark.italic }">
+                        {{ bookmark.title || 'Untitled' }}
+                    </div>
+                    <div class="bookmark-dest" v-if="destText">{{ destText }}</div>
+                    <div class="bookmark-children" v-if="bookmark.children && bookmark.children.length">
+                        <bookmark-node
+                            v-for="(child, index) in bookmark.children"
+                            :key="index"
+                            :bookmark="child"
+                        />
+                    </div>
+                </div>
+            `
+        };
+
+        // Main App
+        const app = createApp({
+            components: { TreeNode, BookmarkNode },
+            setup() {
+                const data = ref(vizData);
+                const activeTab = ref('tree');
+                const overlayPage = ref(1);
+                const overlayScale = ref(1);
+                const pdfCanvas = ref(null);
+                const pageWrapper = ref(null);
+                const currentPageInfo = ref(null);
+
+                // Store PDF.js objects outside Vue reactivity to avoid conflicts
+                let pdfDoc = null;
+
+                // Labels for overlay
+                const pageLabels = computed(() => {
+                    if (!currentPageInfo.value) return [];
+
+                    const labels = [];
+                    const pageHeight = currentPageInfo.value.height * overlayScale.value;
+                    const scale = overlayScale.value;
+
+                    // Annotations (links)
+                    for (const annot of data.value.annotations) {
+                        if (annot.page !== overlayPage.value || !annot.rect) continue;
+
+                        const [x0, y0, x1, y1] = annot.rect;
+                        const top = pageHeight - (y1 * scale);
+                        const left = x0 * scale;
+
+                        let type = 'other';
+                        if (annot.subtype === 'Link') type = 'link';
+
+                        labels.push({
+                            type,
+                            text: annot.subtype || 'Annot',
+                            title: annot.contents || annot.uri || '',
+                            style: {
+                                top: top + 'px',
+                                left: left + 'px'
+                            }
+                        });
+                    }
+
+                    // Images
+                    for (const img of data.value.images) {
+                        if (img.page !== overlayPage.value) continue;
+
+                        // pdfplumber uses top-left origin already
+                        const top = img.rect[1] * scale;
+                        const left = img.rect[0] * scale;
+
+                        labels.push({
+                            type: 'figure',
+                            text: 'Figure',
+                            title: img.name || '',
+                            style: {
+                                top: top + 'px',
+                                left: left + 'px'
+                            }
+                        });
+                    }
+
+                    return labels;
+                });
+
+                // Load PDF with PDF.js
+                async function loadPdf() {
+                    // Load PDF.js library dynamically
+                    if (!window.pdfjsLib) {
+                        await new Promise((resolve, reject) => {
+                            const script = document.createElement('script');
+                            script.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+                            script.onload = resolve;
+                            script.onerror = reject;
+                            document.head.appendChild(script);
+                        });
+
+                        // Set worker
+                        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+                    }
+
+                    const pdfData = atob(data.value.pdfBase64);
+                    const pdfArray = new Uint8Array(pdfData.length);
+                    for (let i = 0; i < pdfData.length; i++) {
+                        pdfArray[i] = pdfData.charCodeAt(i);
+                    }
+
+                    const loadingTask = window.pdfjsLib.getDocument({ data: pdfArray });
+                    pdfDoc = await loadingTask.promise;
+                    renderPage();
+                }
+
+                async function renderPage() {
+                    if (!pdfDoc || !pdfCanvas.value) return;
+
+                    const page = await pdfDoc.getPage(overlayPage.value);
+                    const viewport = page.getViewport({ scale: overlayScale.value });
+
+                    const canvas = pdfCanvas.value;
+                    const ctx = canvas.getContext('2d');
+                    canvas.width = viewport.width;
+                    canvas.height = viewport.height;
+
+                    currentPageInfo.value = {
+                        width: viewport.width / overlayScale.value,
+                        height: viewport.height / overlayScale.value
+                    };
+
+                    await page.render({
+                        canvasContext: ctx,
+                        viewport
+                    }).promise;
+                }
+
+                watch([overlayPage, overlayScale], () => {
+                    renderPage();
+                });
+
+                watch(activeTab, async (tab) => {
+                    if (tab === 'overlay' && !pdfDoc) {
+                        await nextTick();
+                        loadPdf();
+                    }
+                });
+
+                onMounted(() => {
+                    if (activeTab.value === 'overlay') {
+                        loadPdf();
+                    }
+                });
+
+                return {
+                    data,
+                    activeTab,
+                    overlayPage,
+                    overlayScale,
+                    pdfCanvas,
+                    pageWrapper,
+                    pageLabels
+                };
+            }
+        });
+
+        app.mount('#app');
+    </script>
+</body>
+</html>
