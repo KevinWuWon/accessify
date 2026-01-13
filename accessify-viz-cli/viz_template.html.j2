@@ -79,16 +79,17 @@
         .header {
             background: var(--bg-card);
             border-bottom: 1px solid var(--border);
-            padding: 16px 24px;
+            padding: 12px 24px;
             display: flex;
             align-items: center;
             justify-content: space-between;
             box-shadow: var(--shadow-sm);
+            flex-shrink: 0;
         }
 
         .header h1 {
             font-family: var(--font-display);
-            font-size: 20px;
+            font-size: 18px;
             font-weight: 500;
             color: var(--text-primary);
             letter-spacing: -0.02em;
@@ -107,86 +108,167 @@
             gap: 6px;
         }
 
-        /* Tabs */
-        .tabs {
-            background: var(--bg-card);
-            border-bottom: 1px solid var(--border);
-            padding: 0 24px;
-            display: flex;
-            gap: 4px;
-        }
-
-        .tab {
-            padding: 12px 20px;
-            font-family: var(--font-body);
-            font-size: 13px;
-            font-weight: 500;
-            color: var(--text-secondary);
-            background: none;
-            border: none;
-            cursor: pointer;
-            position: relative;
-            transition: color 0.15s ease;
-        }
-
-        .tab:hover {
-            color: var(--text-primary);
-        }
-
-        .tab.active {
-            color: var(--text-primary);
-        }
-
-        .tab.active::after {
-            content: '';
-            position: absolute;
-            bottom: -1px;
-            left: 0;
-            right: 0;
-            height: 2px;
-            background: var(--tag-document);
-            border-radius: 2px 2px 0 0;
-        }
-
-        /* Main Content */
+        /* Main Split Layout */
         .main {
             flex: 1;
-            overflow: hidden;
             display: flex;
+            overflow: hidden;
         }
 
-        .panel {
-            flex: 1;
-            overflow: auto;
-            padding: 24px;
-        }
-
-        /* Structure Tree */
-        .tree-container {
+        /* Left Panel - Tree */
+        .tree-panel {
+            width: 400px;
+            min-width: 300px;
+            max-width: 50%;
+            display: flex;
+            flex-direction: column;
             background: var(--bg-card);
-            border-radius: 12px;
-            border: 1px solid var(--border);
-            box-shadow: var(--shadow-md);
+            border-right: 1px solid var(--border);
             overflow: hidden;
         }
 
         .tree-header {
-            padding: 16px 20px;
+            padding: 12px 16px;
             border-bottom: 1px solid var(--border-light);
             background: var(--bg-subtle);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-shrink: 0;
         }
 
         .tree-header h2 {
             font-family: var(--font-display);
-            font-size: 16px;
+            font-size: 14px;
             font-weight: 500;
             color: var(--text-primary);
         }
 
-        .tree-content {
-            padding: 12px 0;
+        .tree-tabs {
+            display: flex;
+            gap: 4px;
         }
 
+        .tree-tab {
+            padding: 4px 10px;
+            font-family: var(--font-body);
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            background: none;
+            border: 1px solid transparent;
+            border-radius: 4px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .tree-tab:hover {
+            background: var(--bg-hover);
+        }
+
+        .tree-tab.active {
+            background: var(--bg-card);
+            border-color: var(--border);
+            color: var(--text-primary);
+        }
+
+        .tree-content {
+            flex: 1;
+            overflow: auto;
+            padding: 8px 0;
+        }
+
+        /* Right Panel - PDF View */
+        .pdf-panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        .pdf-toolbar {
+            background: var(--bg-subtle);
+            border-bottom: 1px solid var(--border);
+            padding: 8px 16px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            flex-shrink: 0;
+        }
+
+        .pdf-toolbar label {
+            font-size: 12px;
+            color: var(--text-secondary);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .pdf-toolbar select {
+            font-family: var(--font-body);
+            font-size: 12px;
+            padding: 4px 8px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            background: var(--bg-card);
+            color: var(--text-primary);
+        }
+
+        .pdf-toolbar input[type="range"] {
+            width: 100px;
+        }
+
+        .pdf-viewport {
+            flex: 1;
+            overflow: auto;
+            padding: 24px;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            background: var(--bg-page);
+        }
+
+        .page-wrapper {
+            position: relative;
+            box-shadow: var(--shadow-lg);
+            background: white;
+        }
+
+        .page-wrapper canvas {
+            display: block;
+        }
+
+        /* Hover Rectangle Overlay */
+        .hover-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            pointer-events: none;
+        }
+
+        .hover-rectangle {
+            position: absolute;
+            border: 2px solid;
+            background: rgba(99, 102, 241, 0.1);
+            pointer-events: none;
+            z-index: 99;
+            border-radius: 2px;
+        }
+
+        .hover-rectangle.document { border-color: var(--tag-document); background: rgba(99, 102, 241, 0.15); }
+        .hover-rectangle.heading { border-color: var(--tag-heading); background: rgba(8, 145, 178, 0.15); }
+        .hover-rectangle.paragraph { border-color: var(--tag-paragraph); background: rgba(100, 116, 139, 0.15); }
+        .hover-rectangle.table { border-color: var(--tag-table); background: rgba(219, 39, 119, 0.15); }
+        .hover-rectangle.list { border-color: var(--tag-list); background: rgba(5, 150, 105, 0.15); }
+        .hover-rectangle.figure { border-color: var(--tag-figure); background: rgba(124, 58, 237, 0.15); }
+        .hover-rectangle.link { border-color: var(--tag-link); background: rgba(37, 99, 235, 0.15); }
+        .hover-rectangle.span { border-color: var(--tag-span); background: rgba(120, 113, 108, 0.15); }
+        .hover-rectangle.mcr { border-color: var(--tag-mcr); background: rgba(163, 163, 163, 0.15); }
+        .hover-rectangle.other { border-color: var(--tag-other); background: rgba(156, 163, 175, 0.15); }
+
+        /* Tree Node Styles */
         .tree-node {
             position: relative;
         }
@@ -194,14 +276,18 @@
         .tree-node-row {
             display: flex;
             align-items: flex-start;
-            padding: 6px 20px 6px 0;
+            padding: 4px 16px 4px 0;
             cursor: pointer;
             transition: background 0.1s ease;
-            gap: 8px;
+            gap: 6px;
         }
 
         .tree-node-row:hover {
             background: var(--bg-hover);
+        }
+
+        .tree-node-row.highlighted {
+            background: color-mix(in srgb, var(--tag-document) 15%, white);
         }
 
         .tree-indent {
@@ -210,14 +296,14 @@
         }
 
         .tree-guide {
-            width: 20px;
+            width: 16px;
             position: relative;
         }
 
         .tree-guide::before {
             content: '';
             position: absolute;
-            left: 10px;
+            left: 8px;
             top: 0;
             bottom: 0;
             width: 1px;
@@ -231,22 +317,22 @@
         .tree-guide::after {
             content: '';
             position: absolute;
-            left: 10px;
+            left: 8px;
             top: 50%;
-            width: 8px;
+            width: 6px;
             height: 1px;
             background: var(--border);
         }
 
         .tree-toggle {
-            width: 20px;
-            height: 20px;
+            width: 16px;
+            height: 16px;
             display: flex;
             align-items: center;
             justify-content: center;
             flex-shrink: 0;
             color: var(--text-muted);
-            font-size: 10px;
+            font-size: 8px;
             transition: transform 0.15s ease;
         }
 
@@ -261,14 +347,13 @@
         /* Tag Badges */
         .tag-badge {
             font-family: var(--font-mono);
-            font-size: 11px;
+            font-size: 10px;
             font-weight: 500;
-            padding: 2px 8px;
-            border-radius: 4px;
+            padding: 1px 6px;
+            border-radius: 3px;
             display: inline-flex;
             align-items: center;
-            gap: 4px;
-            box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 1px 2px rgba(0,0,0,0.05);
+            flex-shrink: 0;
         }
 
         .tag-badge.document { background: color-mix(in srgb, var(--tag-document) 15%, white); color: var(--tag-document); }
@@ -285,16 +370,20 @@
         .node-details {
             display: flex;
             align-items: center;
-            gap: 12px;
+            gap: 8px;
             flex-wrap: wrap;
+            min-width: 0;
         }
 
         .node-attr {
-            font-size: 12px;
+            font-size: 11px;
             color: var(--text-secondary);
             display: flex;
             align-items: center;
-            gap: 4px;
+            gap: 3px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .node-attr-label {
@@ -303,10 +392,13 @@
 
         .node-attr-value {
             font-family: var(--font-mono);
-            font-size: 11px;
+            font-size: 10px;
             background: var(--bg-subtle);
-            padding: 1px 6px;
-            border-radius: 3px;
+            padding: 0 4px;
+            border-radius: 2px;
+            max-width: 150px;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .node-children {
@@ -319,28 +411,24 @@
 
         /* Bookmarks */
         .bookmarks-list {
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
+            padding: 8px 16px;
         }
 
         .bookmark-card {
-            background: var(--bg-card);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 12px 16px;
-            box-shadow: var(--shadow-sm);
-            transition: box-shadow 0.15s ease, transform 0.15s ease;
+            padding: 8px 12px;
+            border-left: 2px solid var(--border);
+            margin-bottom: 4px;
+            transition: border-color 0.15s ease;
         }
 
         .bookmark-card:hover {
-            box-shadow: var(--shadow-md);
-            transform: translateY(-1px);
+            border-left-color: var(--tag-document);
+            background: var(--bg-hover);
         }
 
         .bookmark-title {
             font-family: var(--font-body);
-            font-size: 14px;
+            font-size: 13px;
             font-weight: 500;
             color: var(--text-primary);
         }
@@ -354,146 +442,35 @@
         }
 
         .bookmark-dest {
-            font-size: 12px;
+            font-size: 11px;
             color: var(--text-muted);
-            margin-top: 4px;
+            margin-top: 2px;
         }
 
         .bookmark-children {
-            margin-top: 8px;
-            margin-left: 16px;
-            padding-left: 16px;
-            border-left: 2px solid var(--border-light);
+            margin-top: 4px;
+            margin-left: 12px;
         }
-
-        /* Overlay View */
-        .overlay-container {
-            display: flex;
-            flex-direction: column;
-            height: 100%;
-        }
-
-        .overlay-toolbar {
-            background: var(--bg-card);
-            border-bottom: 1px solid var(--border);
-            padding: 12px 20px;
-            display: flex;
-            align-items: center;
-            gap: 16px;
-        }
-
-        .overlay-toolbar label {
-            font-size: 13px;
-            color: var(--text-secondary);
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-
-        .overlay-toolbar select {
-            font-family: var(--font-body);
-            font-size: 13px;
-            padding: 6px 12px;
-            border: 1px solid var(--border);
-            border-radius: 6px;
-            background: var(--bg-card);
-            color: var(--text-primary);
-        }
-
-        .overlay-toolbar input[type="range"] {
-            width: 120px;
-        }
-
-        .overlay-viewport {
-            flex: 1;
-            overflow: auto;
-            padding: 24px;
-            display: flex;
-            justify-content: center;
-        }
-
-        .page-wrapper {
-            position: relative;
-            box-shadow: var(--shadow-lg);
-            background: white;
-        }
-
-        .page-wrapper canvas {
-            display: block;
-        }
-
-        .overlay-labels {
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            pointer-events: none;
-        }
-
-        .overlay-label {
-            position: absolute;
-            font-family: var(--font-mono);
-            font-size: 9px;
-            font-weight: 500;
-            padding: 2px 5px;
-            border-radius: 3px;
-            white-space: nowrap;
-            pointer-events: auto;
-            cursor: pointer;
-            opacity: 0.9;
-            transition: opacity 0.1s, transform 0.1s;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.2);
-        }
-
-        .overlay-label:hover {
-            opacity: 1;
-            transform: scale(1.05);
-            z-index: 100;
-        }
-
-        .overlay-label.link { background: var(--tag-link); color: white; }
-        .overlay-label.figure { background: var(--tag-figure); color: white; }
-        .overlay-label.heading { background: var(--tag-heading); color: white; }
-        .overlay-label.table { background: var(--tag-table); color: white; }
-        .overlay-label.mcid { background: var(--tag-paragraph); color: white; opacity: 0.8; }
-        .overlay-label.other { background: var(--tag-other); color: white; }
-
-        .hover-rectangle {
-            position: absolute;
-            border: 2px solid;
-            background: rgba(255, 255, 255, 0.1);
-            pointer-events: none;
-            z-index: 99;
-            transition: all 0.1s ease;
-        }
-
-        .hover-rectangle.link { border-color: var(--tag-link); }
-        .hover-rectangle.figure { border-color: var(--tag-figure); }
-        .hover-rectangle.heading { border-color: var(--tag-heading); }
-        .hover-rectangle.table { border-color: var(--tag-table); }
-        .hover-rectangle.mcid { border-color: var(--tag-paragraph); }
-        .hover-rectangle.other { border-color: var(--tag-other); }
 
         /* Empty State */
         .empty-state {
             text-align: center;
-            padding: 48px;
+            padding: 32px;
             color: var(--text-muted);
         }
 
         .empty-state h3 {
             font-family: var(--font-display);
-            font-size: 18px;
+            font-size: 16px;
             font-weight: 500;
             color: var(--text-secondary);
-            margin-bottom: 8px;
+            margin-bottom: 4px;
         }
 
         /* Scrollbar */
         ::-webkit-scrollbar {
-            width: 8px;
-            height: 8px;
+            width: 6px;
+            height: 6px;
         }
 
         ::-webkit-scrollbar-track {
@@ -502,11 +479,23 @@
 
         ::-webkit-scrollbar-thumb {
             background: var(--border);
-            border-radius: 4px;
+            border-radius: 3px;
         }
 
         ::-webkit-scrollbar-thumb:hover {
             background: var(--text-muted);
+        }
+
+        /* Resize Handle */
+        .resize-handle {
+            width: 4px;
+            background: var(--border);
+            cursor: col-resize;
+            transition: background 0.15s;
+        }
+
+        .resize-handle:hover {
+            background: var(--tag-document);
         }
     </style>
 </head>
@@ -516,20 +505,20 @@
             <h1>{{ data.filename }}</h1>
             <div class="header-meta">
                 <span v-if="data.metadata.pageCount">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
                         <polyline points="14,2 14,8 20,8"/>
                     </svg>
                     {{ data.metadata.pageCount }} pages
                 </span>
                 <span v-if="data.metadata.tagged">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <polyline points="20,6 9,17 4,12"/>
                     </svg>
                     Tagged
                 </span>
                 <span v-if="data.metadata.lang">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <circle cx="12" cy="12" r="10"/>
                         <line x1="2" y1="12" x2="22" y2="12"/>
                         <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
@@ -539,47 +528,39 @@
             </div>
         </header>
 
-        <nav class="tabs">
-            <button class="tab" :class="{ active: activeTab === 'tree' }" @click="activeTab = 'tree'">
-                Document Tree
-            </button>
-            <button class="tab" :class="{ active: activeTab === 'bookmarks' }" @click="activeTab = 'bookmarks'">
-                Bookmarks
-            </button>
-            <button class="tab" :class="{ active: activeTab === 'overlay' }" @click="activeTab = 'overlay'">
-                Overlay View
-            </button>
-        </nav>
-
         <main class="main">
-            <!-- Structure Tree Panel -->
-            <div v-show="activeTab === 'tree'" class="panel">
-                <div class="tree-container">
-                    <div class="tree-header">
-                        <h2>Structure Tree</h2>
+            <!-- Left Panel - Document Tree -->
+            <div class="tree-panel" :style="{ width: treePanelWidth + 'px' }">
+                <div class="tree-header">
+                    <h2>{{ activeTreeTab === 'tree' ? 'Structure Tree' : 'Bookmarks' }}</h2>
+                    <div class="tree-tabs">
+                        <button class="tree-tab" :class="{ active: activeTreeTab === 'tree' }" @click="activeTreeTab = 'tree'">
+                            Tree
+                        </button>
+                        <button class="tree-tab" :class="{ active: activeTreeTab === 'bookmarks' }" @click="activeTreeTab = 'bookmarks'">
+                            Bookmarks
+                        </button>
                     </div>
-                    <div class="tree-content">
+                </div>
+                <div class="tree-content">
+                    <!-- Structure Tree -->
+                    <div v-show="activeTreeTab === 'tree'">
                         <tree-node
                             v-for="(node, index) in data.structureTree"
                             :key="index"
                             :node="node"
                             :depth="0"
                             :is-last="index === data.structureTree.length - 1"
+                            :hovered-node="hoveredNode"
+                            @node-hover="onNodeHover"
+                            @node-leave="onNodeLeave"
                         />
                     </div>
-                </div>
-            </div>
-
-            <!-- Bookmarks Panel -->
-            <div v-show="activeTab === 'bookmarks'" class="panel">
-                <div class="tree-container">
-                    <div class="tree-header">
-                        <h2>Bookmarks / Outline</h2>
-                    </div>
-                    <div class="tree-content" style="padding: 16px 20px;">
+                    <!-- Bookmarks -->
+                    <div v-show="activeTreeTab === 'bookmarks'">
                         <div v-if="data.bookmarks.length === 0" class="empty-state">
                             <h3>No Bookmarks</h3>
-                            <p>This PDF has no outline/bookmark entries.</p>
+                            <p>This PDF has no outline entries.</p>
                         </div>
                         <div v-else class="bookmarks-list">
                             <bookmark-node
@@ -592,50 +573,40 @@
                 </div>
             </div>
 
-            <!-- Overlay Panel -->
-            <div v-show="activeTab === 'overlay'" class="panel" style="padding: 0;">
-                <div class="overlay-container">
-                    <div class="overlay-toolbar">
-                        <label>
-                            Page:
-                            <select v-model.number="overlayPage">
-                                <option v-for="p in data.metadata.pageCount" :key="p" :value="p">{{ p }}</option>
-                            </select>
-                        </label>
-                        <label>
-                            Zoom:
-                            <input type="range" min="0.5" max="2" step="0.1" v-model.number="overlayScale">
-                            <span>{{ Math.round(overlayScale * 100) }}%</span>
-                        </label>
-                    </div>
-                    <div class="overlay-viewport">
-                        <div class="page-wrapper" ref="pageWrapper">
-                            <canvas ref="pdfCanvas"></canvas>
-                            <div class="overlay-labels">
-                                <div
-                                    v-for="(label, index) in pageLabels"
-                                    :key="index"
-                                    class="overlay-label"
-                                    :class="label.type"
-                                    :style="label.style"
-                                    :title="label.title"
-                                    @mouseenter="hoveredLabel = label"
-                                    @mouseleave="hoveredLabel = null"
-                                >
-                                    {{ label.text }}
-                                </div>
-                                <div
-                                    v-if="hoveredLabel && hoveredLabel.rect"
-                                    class="hover-rectangle"
-                                    :class="hoveredLabel.type"
-                                    :style="{
-                                        top: hoveredLabel.rect.top + 'px',
-                                        left: hoveredLabel.rect.left + 'px',
-                                        width: hoveredLabel.rect.width + 'px',
-                                        height: hoveredLabel.rect.height + 'px'
-                                    }"
-                                ></div>
-                            </div>
+            <!-- Resize Handle -->
+            <div class="resize-handle" @mousedown="startResize"></div>
+
+            <!-- Right Panel - PDF View -->
+            <div class="pdf-panel">
+                <div class="pdf-toolbar">
+                    <label>
+                        Page:
+                        <select v-model.number="currentPage">
+                            <option v-for="p in data.metadata.pageCount" :key="p" :value="p">{{ p }}</option>
+                        </select>
+                    </label>
+                    <label>
+                        Zoom:
+                        <input type="range" min="0.5" max="2" step="0.1" v-model.number="scale">
+                        <span>{{ Math.round(scale * 100) }}%</span>
+                    </label>
+                </div>
+                <div class="pdf-viewport">
+                    <div class="page-wrapper" ref="pageWrapper">
+                        <canvas ref="pdfCanvas"></canvas>
+                        <div class="hover-overlay">
+                            <div
+                                v-for="(rect, index) in hoverRectangles"
+                                :key="index"
+                                class="hover-rectangle"
+                                :class="rect.tagClass"
+                                :style="{
+                                    top: rect.top + 'px',
+                                    left: rect.left + 'px',
+                                    width: rect.width + 'px',
+                                    height: rect.height + 'px'
+                                }"
+                            ></div>
                         </div>
                     </div>
                 </div>
@@ -644,7 +615,7 @@
     </div>
 
     <script type="module">
-        const { createApp, ref, computed, watch, onMounted, nextTick } = Vue;
+        const { createApp, ref, computed, watch, onMounted, nextTick, provide } = Vue;
 
         // Embedded data
         const vizData = {$ json_data $};
@@ -668,16 +639,27 @@
         // Tree Node Component
         const TreeNode = {
             name: 'TreeNode',
-            props: ['node', 'depth', 'isLast'],
-            setup(props) {
+            props: ['node', 'depth', 'isLast', 'hoveredNode'],
+            emits: ['node-hover', 'node-leave'],
+            setup(props, { emit }) {
                 const expanded = ref(props.depth < 2);
                 const hasChildren = computed(() => props.node.children && props.node.children.length > 0);
                 const tagClass = computed(() => getTagClass(props.node.tag || props.node.type));
+                const isHighlighted = computed(() => props.hoveredNode === props.node);
 
-                const toggle = () => {
+                const toggle = (e) => {
+                    e.stopPropagation();
                     if (hasChildren.value) {
                         expanded.value = !expanded.value;
                     }
+                };
+
+                const onMouseEnter = () => {
+                    emit('node-hover', props.node);
+                };
+
+                const onMouseLeave = () => {
+                    emit('node-leave');
                 };
 
                 // Format attributes for display
@@ -687,33 +669,23 @@
                         attrs.push({ label: 'MCID', value: props.node.mcids.join(', ') });
                     }
                     if (props.node.alt) {
-                        attrs.push({ label: 'Alt', value: props.node.alt.substring(0, 50) + (props.node.alt.length > 50 ? '...' : '') });
-                    }
-                    if (props.node.title) {
-                        attrs.push({ label: 'Title', value: props.node.title });
+                        attrs.push({ label: 'Alt', value: props.node.alt.substring(0, 30) + (props.node.alt.length > 30 ? '...' : '') });
                     }
                     if (props.node.page) {
-                        attrs.push({ label: 'Page', value: props.node.page });
-                    }
-                    if (props.node.attributes) {
-                        const a = props.node.attributes;
-                        if (a.Scope) attrs.push({ label: 'Scope', value: a.Scope });
-                        if (a.ColSpan) attrs.push({ label: 'ColSpan', value: a.ColSpan });
-                        if (a.RowSpan) attrs.push({ label: 'RowSpan', value: a.RowSpan });
-                        if (a.ListNumbering) attrs.push({ label: 'ListNumbering', value: a.ListNumbering });
+                        attrs.push({ label: 'Pg', value: props.node.page });
                     }
                     return attrs;
                 });
 
-                return { expanded, hasChildren, tagClass, toggle, displayAttrs };
+                return { expanded, hasChildren, tagClass, isHighlighted, toggle, onMouseEnter, onMouseLeave, displayAttrs };
             },
             template: `
                 <div class="tree-node">
-                    <div class="tree-node-row" @click="toggle">
+                    <div class="tree-node-row" :class="{ highlighted: isHighlighted }" @mouseenter="onMouseEnter" @mouseleave="onMouseLeave">
                         <span class="tree-indent" v-if="depth > 0">
                             <span v-for="i in depth" :key="i" class="tree-guide" :class="{ last: i === depth && isLast }"></span>
                         </span>
-                        <span class="tree-toggle" :class="{ expanded: expanded, hidden: !hasChildren }">&#9654;</span>
+                        <span class="tree-toggle" :class="{ expanded: expanded, hidden: !hasChildren }" @click="toggle">&#9654;</span>
                         <span class="tag-badge" :class="tagClass">{{ node.tag || node.type || '?' }}</span>
                         <span class="node-details">
                             <span v-for="attr in displayAttrs" :key="attr.label" class="node-attr">
@@ -729,6 +701,9 @@
                             :node="child"
                             :depth="depth + 1"
                             :is-last="index === node.children.length - 1"
+                            :hovered-node="hoveredNode"
+                            @node-hover="$emit('node-hover', $event)"
+                            @node-leave="$emit('node-leave')"
                         />
                     </div>
                 </div>
@@ -769,151 +744,115 @@
             `
         };
 
-        // Helper function to map MCIDs to structure tree elements
-        function buildMcidMap(structTree) {
-            const mcidMap = {};
-
-            function traverse(node) {
-                if (!node) return;
-
-                // Check if this node has MCIDs
-                if (node.mcids && Array.isArray(node.mcids)) {
-                    for (const mcid of node.mcids) {
-                        mcidMap[mcid] = {
-                            tag: node.tag,
-                            title: node.title,
-                            alt: node.alt,
-                            actualText: node.actualText,
-                            page: node.page
-                        };
-                    }
-                }
-
-                // Recursively traverse children
-                if (node.children && Array.isArray(node.children)) {
-                    for (const child of node.children) {
-                        traverse(child);
-                    }
-                }
-            }
-
-            if (Array.isArray(structTree)) {
-                for (const root of structTree) {
-                    traverse(root);
-                }
-            }
-
-            return mcidMap;
-        }
-
         // Main App
         const app = createApp({
             components: { TreeNode, BookmarkNode },
             setup() {
                 const data = ref(vizData);
-                const activeTab = ref('tree');
-                const overlayPage = ref(1);
-                const overlayScale = ref(1);
+                const activeTreeTab = ref('tree');
+                const currentPage = ref(1);
+                const scale = ref(1);
                 const pdfCanvas = ref(null);
                 const pageWrapper = ref(null);
                 const currentPageInfo = ref(null);
-                const hoveredLabel = ref(null);
+                const hoveredNode = ref(null);
+                const treePanelWidth = ref(400);
 
-                // Store PDF.js objects outside Vue reactivity to avoid conflicts
+                // Store PDF.js objects outside Vue reactivity
                 let pdfDoc = null;
 
-                // Build MCID to structure element mapping
-                const mcidMap = buildMcidMap(data.value.structureTree);
+                // Collect all MCIDs from a node and its descendants
+                function collectMcids(node) {
+                    const mcids = [];
+                    function traverse(n) {
+                        if (n.mcids && Array.isArray(n.mcids)) {
+                            mcids.push(...n.mcids);
+                        }
+                        if (n.children && Array.isArray(n.children)) {
+                            for (const child of n.children) {
+                                traverse(child);
+                            }
+                        }
+                    }
+                    traverse(node);
+                    return mcids;
+                }
 
-                // Labels for overlay
-                const pageLabels = computed(() => {
-                    if (!currentPageInfo.value) return [];
+                // Get page number from node (traversing to find first page)
+                function getNodePage(node) {
+                    if (node.page) return node.page;
+                    if (node.children && node.children.length) {
+                        for (const child of node.children) {
+                            const p = getNodePage(child);
+                            if (p) return p;
+                        }
+                    }
+                    return null;
+                }
 
-                    const labels = [];
-                    const pageHeight = currentPageInfo.value.height * overlayScale.value;
-                    const scale = overlayScale.value;
+                // Compute hover rectangles based on hovered node
+                const hoverRectangles = computed(() => {
+                    if (!hoveredNode.value || !currentPageInfo.value) return [];
 
-                    // Annotations (links)
-                    for (const annot of data.value.annotations) {
-                        if (annot.page !== overlayPage.value || !annot.rect) continue;
+                    const rects = [];
+                    const mcids = collectMcids(hoveredNode.value);
+                    const pageMcids = data.value.mcidPositions?.[currentPage.value] || [];
+                    const tagClass = getTagClass(hoveredNode.value.tag || hoveredNode.value.type);
 
-                        const [x0, y0, x1, y1] = annot.rect;
-                        const top = pageHeight - (y1 * scale);
-                        const left = x0 * scale;
-                        const width = (x1 - x0) * scale;
-                        const height = (y1 - y0) * scale;
-
-                        let type = 'other';
-                        if (annot.subtype === 'Link') type = 'link';
-
-                        labels.push({
-                            type,
-                            text: annot.subtype || 'Annot',
-                            title: annot.contents || annot.uri || '',
-                            style: {
-                                top: top + 'px',
-                                left: left + 'px'
-                            },
-                            rect: { top, left, width, height }
-                        });
+                    for (const mcid of mcids) {
+                        const mcidInfo = pageMcids.find(m => m.mcid === mcid);
+                        if (mcidInfo && mcidInfo.rect) {
+                            const [x0, y0, x1, y1] = mcidInfo.rect;
+                            rects.push({
+                                top: y0 * scale.value,
+                                left: x0 * scale.value,
+                                width: (x1 - x0) * scale.value,
+                                height: (y1 - y0) * scale.value,
+                                tagClass
+                            });
+                        }
                     }
 
-                    // Images
-                    for (const img of data.value.images) {
-                        if (img.page !== overlayPage.value) continue;
-
-                        // pdfplumber uses top-left origin already
-                        const top = img.rect[1] * scale;
-                        const left = img.rect[0] * scale;
-                        const width = (img.rect[2] - img.rect[0]) * scale;
-                        const height = (img.rect[3] - img.rect[1]) * scale;
-
-                        labels.push({
-                            type: 'figure',
-                            text: 'Figure',
-                            title: img.name || '',
-                            style: {
-                                top: top + 'px',
-                                left: left + 'px'
-                            },
-                            rect: { top, left, width, height }
-                        });
-                    }
-
-                    // MCIDs (marked content from structure tree)
-                    const pageMcids = data.value.mcidPositions?.[overlayPage.value] || [];
-                    for (const mcidInfo of pageMcids) {
-                        if (!mcidInfo.rect) continue;
-
-                        const [x0, y0, x1, y1] = mcidInfo.rect;
-                        // pdfplumber coordinates - top-left origin
-                        const top = y0 * scale;
-                        const left = x0 * scale;
-                        const width = (x1 - x0) * scale;
-                        const height = (y1 - y0) * scale;
-
-                        // Look up structure element info
-                        const structInfo = mcidMap[mcidInfo.mcid] || {};
-                        const tag = structInfo.tag || 'Content';
-
-                        labels.push({
-                            type: 'mcid',
-                            text: tag,
-                            title: `MCID ${mcidInfo.mcid}: ${mcidInfo.text || ''}${structInfo.alt ? '\nAlt: ' + structInfo.alt : ''}`,
-                            style: {
-                                top: top + 'px',
-                                left: left + 'px'
-                            },
-                            rect: { top, left, width, height }
-                        });
-                    }
-
-                    return labels;
+                    return rects;
                 });
+
+                // Handle node hover - switch to correct page if needed
+                function onNodeHover(node) {
+                    hoveredNode.value = node;
+                    const nodePage = getNodePage(node);
+                    if (nodePage && nodePage !== currentPage.value) {
+                        currentPage.value = nodePage;
+                    }
+                }
+
+                function onNodeLeave() {
+                    hoveredNode.value = null;
+                }
+
+                // Resize handling
+                let isResizing = false;
+                function startResize(e) {
+                    isResizing = true;
+                    document.addEventListener('mousemove', onResize);
+                    document.addEventListener('mouseup', stopResize);
+                }
+
+                function onResize(e) {
+                    if (!isResizing) return;
+                    const newWidth = e.clientX;
+                    if (newWidth >= 250 && newWidth <= window.innerWidth * 0.6) {
+                        treePanelWidth.value = newWidth;
+                    }
+                }
+
+                function stopResize() {
+                    isResizing = false;
+                    document.removeEventListener('mousemove', onResize);
+                    document.removeEventListener('mouseup', stopResize);
+                }
 
                 // Load PDF with PDF.js
                 async function loadPdf() {
-                    // Load PDF.js library dynamically
                     if (!window.pdfjsLib) {
                         await new Promise((resolve, reject) => {
                             const script = document.createElement('script');
@@ -923,7 +862,6 @@
                             document.head.appendChild(script);
                         });
 
-                        // Set worker
                         window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
                     }
 
@@ -941,8 +879,8 @@
                 async function renderPage() {
                     if (!pdfDoc || !pdfCanvas.value) return;
 
-                    const page = await pdfDoc.getPage(overlayPage.value);
-                    const viewport = page.getViewport({ scale: overlayScale.value });
+                    const page = await pdfDoc.getPage(currentPage.value);
+                    const viewport = page.getViewport({ scale: scale.value });
 
                     const canvas = pdfCanvas.value;
                     const ctx = canvas.getContext('2d');
@@ -950,8 +888,8 @@
                     canvas.height = viewport.height;
 
                     currentPageInfo.value = {
-                        width: viewport.width / overlayScale.value,
-                        height: viewport.height / overlayScale.value
+                        width: viewport.width / scale.value,
+                        height: viewport.height / scale.value
                     };
 
                     await page.render({
@@ -960,32 +898,27 @@
                     }).promise;
                 }
 
-                watch([overlayPage, overlayScale], () => {
+                watch([currentPage, scale], () => {
                     renderPage();
                 });
 
-                watch(activeTab, async (tab) => {
-                    if (tab === 'overlay' && !pdfDoc) {
-                        await nextTick();
-                        loadPdf();
-                    }
-                });
-
                 onMounted(() => {
-                    if (activeTab.value === 'overlay') {
-                        loadPdf();
-                    }
+                    loadPdf();
                 });
 
                 return {
                     data,
-                    activeTab,
-                    overlayPage,
-                    overlayScale,
+                    activeTreeTab,
+                    currentPage,
+                    scale,
                     pdfCanvas,
                     pageWrapper,
-                    pageLabels,
-                    hoveredLabel
+                    hoveredNode,
+                    hoverRectangles,
+                    treePanelWidth,
+                    onNodeHover,
+                    onNodeLeave,
+                    startResize
                 };
             }
         });

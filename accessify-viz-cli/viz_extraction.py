@@ -332,6 +332,7 @@ def extract_page_info(pdf: pikepdf.Pdf) -> list[dict]:
         if media_box:
             box = get_object_value(media_box)
             if box and len(box) == 4:
+                box = [float(v) for v in box]
                 page_info["width"] = box[2] - box[0]
                 page_info["height"] = box[3] - box[1]
 
@@ -340,6 +341,7 @@ def extract_page_info(pdf: pikepdf.Pdf) -> list[dict]:
         if crop_box:
             box = get_object_value(crop_box)
             if box and len(box) == 4:
+                box = [float(v) for v in box]
                 page_info["cropBox"] = box
 
         # Rotation
