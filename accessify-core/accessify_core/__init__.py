@@ -35,6 +35,7 @@ from .checks import (
     check_lists,
     check_headings,
     check_reading_order,
+    check_link_urls,
     run_all_checks,
 )
 
@@ -63,6 +64,7 @@ __all__ = [
     "check_lists",
     "check_headings",
     "check_reading_order",
+    "check_link_urls",
     "run_all_checks",
 ]
 

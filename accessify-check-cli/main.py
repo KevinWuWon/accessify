@@ -7,7 +7,11 @@ a detailed markdown report.
 
 Usage:
     uv run python main.py input.pdf > report.md
-    
+    uv run python main.py input.pdf --original original.pdf > report.md
+
+When --original is provided, also checks that link URLs are preserved from
+the original file (detects fabricated links).
+
 Agent progress is written to stderr, report to stdout.
 """
 
@@ -40,6 +44,7 @@ from tools import (
     check_pdf_headings,
     check_pdf_reading_order,
     check_pdf_all,
+    check_pdf_link_urls,
     get_table_spans_tool,
     verify_visual_reading_order,
 )
@@ -198,21 +203,28 @@ IMPORTANT: You MUST use the Read tool to view the PDF and MUST call get_table_sp
 """
 
 
-async def check_pdf_accessibility(input_pdf: str) -> dict[str, Any]:
+async def check_pdf_accessibility(input_pdf: str, original_pdf: str | None = None) -> dict[str, Any]:
     """Evaluate PDF accessibility and generate a markdown report.
 
     Args:
         input_pdf: Path to the input PDF file.
+        original_pdf: Optional path to the original PDF for comparison checks.
 
     Returns:
         Dictionary with result information including the report.
     """
     input_path = Path(input_pdf).resolve()
+    original_path = Path(original_pdf).resolve() if original_pdf else None
 
     if not input_path.exists():
         raise FileNotFoundError(f"Input PDF not found: {input_path}")
 
+    if original_path and not original_path.exists():
+        raise FileNotFoundError(f"Original PDF not found: {original_path}")
+
     print(f"Input PDF:  {input_path}", file=sys.stderr)
+    if original_path:
+        print(f"Original:   {original_path}", file=sys.stderr)
     print(file=sys.stderr)
 
     # Create MCP server with our tools
@@ -229,6 +241,7 @@ async def check_pdf_accessibility(input_pdf: str) -> dict[str, Any]:
             check_pdf_headings,
             check_pdf_reading_order,
             check_pdf_all,
+            check_pdf_link_urls,
             get_table_spans_tool,
             verify_visual_reading_order,
         ],
@@ -248,6 +261,7 @@ async def check_pdf_accessibility(input_pdf: str) -> dict[str, Any]:
             "mcp__accessify-check__check_pdf_headings",
             "mcp__accessify-check__check_pdf_reading_order",
             "mcp__accessify-check__check_pdf_all",
+            "mcp__accessify-check__check_pdf_link_urls",
             "mcp__accessify-check__get_table_spans",
             "mcp__accessify-check__verify_visual_reading_order",
             "Read",
@@ -256,7 +270,21 @@ async def check_pdf_accessibility(input_pdf: str) -> dict[str, Any]:
     )
 
     # Create the task prompt
-    task_prompt = f"""Evaluate the accessibility of this PDF and generate a markdown report:
+    if original_path:
+        task_prompt = f"""Evaluate the accessibility of this PDF and generate a markdown report:
+
+Input PDF: {input_path}
+Original PDF: {original_path}
+
+Please:
+1. Run the accessibility checks on the PDF
+2. Use check_pdf_link_urls to compare link URLs between original and input PDFs
+3. Visually examine the PDF to verify manual check items
+4. Generate and return the complete accessibility report in the specified format
+
+Return only the markdown report as your final message, with no additional commentary."""
+    else:
+        task_prompt = f"""Evaluate the accessibility of this PDF and generate a markdown report:
 
 Input PDF: {input_path}
 
@@ -307,12 +335,22 @@ def cli() -> None:
     """CLI entry point."""
     if len(sys.argv) < 2:
         print(__doc__, file=sys.stderr)
-        print("\nUsage: uv run python main.py input.pdf > report.md", file=sys.stderr)
+        print("\nUsage: uv run python main.py input.pdf [--original original.pdf] > report.md", file=sys.stderr)
         sys.exit(1)
 
     input_pdf = sys.argv[1]
+    original_pdf = None
 
-    result = asyncio.run(check_pdf_accessibility(input_pdf))
+    # Parse optional --original argument
+    if "--original" in sys.argv:
+        idx = sys.argv.index("--original")
+        if idx + 1 < len(sys.argv):
+            original_pdf = sys.argv[idx + 1]
+        else:
+            print("Error: --original requires a file path", file=sys.stderr)
+            sys.exit(1)
+
+    result = asyncio.run(check_pdf_accessibility(input_pdf, original_pdf))
 
     if result.get("success"):
         print(f"\nCompleted successfully in {result.get('duration_ms', 0) / 1000:.1f}s", file=sys.stderr)

@@ -8,8 +8,10 @@ and metadata.
 
 Usage:
     uv run python main.py input.pdf [output.pdf]
+    uv run python main.py input.pdf output.pdf --reference reference_accessible.pdf
 
-If output.pdf is not specified, creates input_accessible.pdf
+If output.pdf is not specified, creates input_accessible.pdf.
+Use --reference to provide a ground truth accessible PDF for extracting correct link URLs.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ from claude_agent_sdk import (
 )
 from dotenv import load_dotenv
 
-from tools import apply_annotations, extract_elements, verify_accessibility_tool, get_table_spans_tool, verify_reading_order_tool
+from tools import apply_annotations, extract_elements, extract_reference_links, verify_accessibility_tool, get_table_spans_tool, verify_reading_order_tool
 
 # Load environment variables
 load_dotenv()
@@ -53,11 +55,12 @@ Your output should match the quality of a professionally-tagged PDF with:
 You have access to these tools:
 
 1. **extract_elements** - Extract all text, images, links, and tables from the PDF
-2. **apply_annotations** - Apply accessibility annotations to create the accessible PDF
-3. **verify_accessibility** - Verify the accessibility features in the output PDF
-4. **get_table_spans** - Get the tagged ColSpan/RowSpan values from PDF structure tree
-5. **verify_reading_order** - Verify that reading order matches visual order
-6. **Read** (built-in) - Read the PDF visually to understand its structure
+2. **extract_reference_links** - Extract link URLs from a reference accessible PDF (use when a reference PDF path is provided)
+3. **apply_annotations** - Apply accessibility annotations to create the accessible PDF
+4. **verify_accessibility** - Verify the accessibility features in the output PDF
+5. **get_table_spans** - Get the tagged ColSpan/RowSpan values from PDF structure tree
+6. **verify_reading_order** - Verify that reading order matches visual order
+7. **Read** (built-in) - Read the PDF visually to understand its structure
 
 Follow this 7-step process:
 
@@ -96,7 +99,7 @@ Based on your analysis, create the annotations JSON with semantic roles:
 - TH: Table header cell (use `"scope": "Column"` for column headers, `"scope": "Row"` for row headers)
 - TD: Table data cell
 - Figure: Images (MUST include alt text)
-- Link: Hyperlinks (MUST include uri and text_ref)
+- Link: Hyperlinks (ONLY if the extracted elements contain links with URIs - see rules below)
 - skip: Decorative elements, page numbers
 
 **Required nesting:**
@@ -115,11 +118,19 @@ Based on your analysis, create the annotations JSON with semantic roles:
     {"id": "p0_e1", "role": "P"},
     {"id": "list1", "role": "L", "children": ["p0_e2", "p0_e3"]},
     {"id": "p0_e2", "role": "LI", "parent": "list1"},
-    {"id": "p0_e3", "role": "LI", "parent": "list1"},
-    {"id": "link1", "role": "Link", "uri": "https://example.com", "text_ref": "p0_e5"}
+    {"id": "p0_e3", "role": "LI", "parent": "list1"}
   ]
 }
 ```
+
+**Link handling (CRITICAL - do not fabricate URLs):**
+- If a reference PDF path is provided, use `extract_reference_links` to get the correct URLs
+- Match reference links to visual elements by position (bbox) to create proper Link annotations
+- If no reference PDF is provided, ONLY create links if the extracted elements contain links with URIs
+- Use the EXACT URI from the reference/extracted elements - NEVER make up or modify URLs
+- If there are no source URLs available, do NOT create Link elements
+- Example Link (only when you have a real URL from reference or extraction):
+  `{"id": "p0_link0", "role": "Link", "uri": "https://real-url-from-source.com", "text_ref": "p0_e5"}`
 
 **Table format (IMPORTANT - use this row-based format for all tables):**
 Describe tables by what you SEE visually - list each row with its cells. The system matches cell text to content automatically.
@@ -210,7 +221,7 @@ If merged cells are tagged incorrectly (all have colspan=1, rowspan=1 when they 
 1. **One H1 only** - The document title should be the only H1
 2. **No skipped heading levels** - Don't go from H1 to H3
 3. **Alt text is required** - Every Figure must have descriptive alt text
-4. **Identify implicit links** - Look for underlined text, book titles, URLs that should be links
+4. **NEVER fabricate link URLs** - Only create Link elements if the extracted elements JSON contains links with real URIs. Do NOT invent URLs like "example.com" for text that looks like it could be a link.
 5. **Table summaries** - Include a summary describing what the table contains
 6. **Row headers REQUIRED** - When a table's first column contains values that identify each row (e.g., Week 1, Week 2, etc. or Item names), mark those cells as TH with `"scope": "Row"`. This is mandatory for tables where the first column provides row identifiers.
 7. **Column headers required** - Table header row cells in the first row must use TH with `"scope": "Column"`
@@ -269,20 +280,25 @@ Report progress as you work through each step.
 """
 
 
-async def make_pdf_accessible(input_pdf: str, output_pdf: str | None = None) -> dict[str, Any]:
+async def make_pdf_accessible(input_pdf: str, output_pdf: str | None = None, reference_pdf: str | None = None) -> dict[str, Any]:
     """Convert a PDF to an accessible PDF.
 
     Args:
         input_pdf: Path to the input PDF file.
         output_pdf: Path for the output accessible PDF. If None, appends '_accessible'.
+        reference_pdf: Optional path to a reference accessible PDF for extracting correct link URLs.
 
     Returns:
         Dictionary with result information.
     """
     input_path = Path(input_pdf).resolve()
+    reference_path = Path(reference_pdf).resolve() if reference_pdf else None
 
     if not input_path.exists():
         raise FileNotFoundError(f"Input PDF not found: {input_path}")
+
+    if reference_path and not reference_path.exists():
+        raise FileNotFoundError(f"Reference PDF not found: {reference_path}")
 
     if output_pdf is None:
         output_path = input_path.parent / f"{input_path.stem}_accessible.pdf"
@@ -291,13 +307,15 @@ async def make_pdf_accessible(input_pdf: str, output_pdf: str | None = None) -> 
 
     print(f"Input:  {input_path}")
     print(f"Output: {output_path}")
+    if reference_path:
+        print(f"Reference: {reference_path}")
     print()
 
     # Create MCP server with our tools
     accessify_server = create_sdk_mcp_server(
         name="accessify",
         version="1.0.0",
-        tools=[extract_elements, apply_annotations, verify_accessibility_tool, get_table_spans_tool, verify_reading_order_tool],
+        tools=[extract_elements, extract_reference_links, apply_annotations, verify_accessibility_tool, get_table_spans_tool, verify_reading_order_tool],
     )
 
     # Configure the agent
@@ -306,6 +324,7 @@ async def make_pdf_accessible(input_pdf: str, output_pdf: str | None = None) -> 
         mcp_servers={"accessify": accessify_server},
         allowed_tools=[
             "mcp__accessify__extract_elements",
+            "mcp__accessify__extract_reference_links",
             "mcp__accessify__apply_annotations",
             "mcp__accessify__verify_accessibility",
             "mcp__accessify__get_table_spans",
@@ -316,15 +335,36 @@ async def make_pdf_accessible(input_pdf: str, output_pdf: str | None = None) -> 
     )
 
     # Create the task prompt
-    task_prompt = f"""Make this PDF accessible:
+    if reference_path:
+        task_prompt = f"""Make this PDF accessible:
+
+Input PDF: {input_path}
+Output PDF: {output_path}
+Reference PDF: {reference_path}
+
+Please follow this workflow:
+1. Extract elements from the input PDF
+2. Extract link URLs from the reference PDF using extract_reference_links
+3. Read the PDF visually to understand its structure
+4. Create accessibility annotations with proper semantic roles
+   - Use the URLs from the reference PDF for any Link elements
+   - Match links by position (bbox) to find which text elements should be links
+5. Apply the annotations to create the accessible PDF
+6. Verify all accessibility checks pass
+
+Report your progress as you work through each step."""
+    else:
+        task_prompt = f"""Make this PDF accessible:
 
 Input PDF: {input_path}
 Output PDF: {output_path}
 
-Please follow the 5-step workflow:
+Please follow the workflow:
 1. Extract elements from the PDF
 2. Read the PDF visually to understand its structure
 3. Create accessibility annotations with proper semantic roles
+   - Only create Link elements if the extracted elements contain links with URIs
+   - Do NOT fabricate URLs for text that looks like links
 4. Apply the annotations to create the accessible PDF
 5. Verify all accessibility checks pass
 
@@ -374,13 +414,31 @@ def cli() -> None:
     """CLI entry point."""
     if len(sys.argv) < 2:
         print(__doc__)
-        print("\nUsage: uv run python main.py input.pdf [output.pdf]")
+        print("\nUsage: uv run python main.py input.pdf [output.pdf] [--reference reference.pdf]")
         sys.exit(1)
 
     input_pdf = sys.argv[1]
-    output_pdf = sys.argv[2] if len(sys.argv) > 2 else None
+    output_pdf = None
+    reference_pdf = None
 
-    result = asyncio.run(make_pdf_accessible(input_pdf, output_pdf))
+    # Parse arguments
+    args = sys.argv[2:]
+    i = 0
+    while i < len(args):
+        if args[i] == "--reference":
+            if i + 1 < len(args):
+                reference_pdf = args[i + 1]
+                i += 2
+            else:
+                print("Error: --reference requires a file path", file=sys.stderr)
+                sys.exit(1)
+        elif output_pdf is None and not args[i].startswith("--"):
+            output_pdf = args[i]
+            i += 1
+        else:
+            i += 1
+
+    result = asyncio.run(make_pdf_accessible(input_pdf, output_pdf, reference_pdf))
 
     if result.get("success"):
         print(f"\nCompleted successfully in {result.get('duration_ms', 0) / 1000:.1f}s")

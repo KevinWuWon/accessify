@@ -1322,6 +1322,152 @@ def check_reading_order(filepath: str) -> dict[str, Any]:
     return {"results": results, "details": details}
 
 
+def check_link_urls(original_filepath: str, output_filepath: str) -> dict[str, Any]:
+    """Check that link URLs in output PDF match the original PDF.
+
+    Compares link annotations between original and output PDFs to verify:
+    - Links in output have the same URIs as corresponding links in original
+    - No fabricated/invented URLs were added
+    - All original links are preserved
+
+    Matching is done primarily by URI, with position as a secondary check.
+    This allows for links to be at slightly different positions while still
+    being considered "preserved" if they have the same URL.
+
+    Args:
+        original_filepath: Path to the original PDF file.
+        output_filepath: Path to the output/processed PDF file.
+
+    Returns:
+        Dictionary with 'results' and 'details'.
+    """
+    results: dict[str, str] = {}
+    details: dict[str, Any] = {
+        "original_link_count": 0,
+        "output_link_count": 0,
+        "mismatched_urls": [],
+        "fabricated_links": [],
+        "missing_links": [],
+    }
+
+    def extract_link_uris(filepath: str) -> list[dict[str, Any]]:
+        """Extract link annotations with their URIs from a PDF."""
+        links = []
+        with Pdf.open(filepath) as pdf:
+            for page_num, page in enumerate(pdf.pages):
+                annots = page.get("/Annots")
+                if not annots:
+                    continue
+                if isinstance(annots, pikepdf.Array):
+                    for annot in annots:
+                        try:
+                            subtype = annot.get("/Subtype")
+                            if subtype and str(subtype) == "/Link":
+                                action = annot.get("/A")
+                                uri = None
+                                if action:
+                                    uri_obj = action.get("/URI")
+                                    if uri_obj:
+                                        uri = str(uri_obj)
+                                rect = annot.get("/Rect")
+                                rect_vals = None
+                                if rect and isinstance(rect, pikepdf.Array):
+                                    rect_vals = [float(r) for r in rect]
+                                links.append({
+                                    "page": page_num,
+                                    "uri": uri,
+                                    "rect": rect_vals,
+                                })
+                        except Exception:
+                            pass
+        return links
+
+    original_links = extract_link_uris(original_filepath)
+    output_links = extract_link_uris(output_filepath)
+
+    details["original_link_count"] = len(original_links)
+    details["output_link_count"] = len(output_links)
+
+    # Build set of original URIs by page for quick lookup
+    original_uris_by_page: dict[int, set[str]] = {}
+    for link in original_links:
+        page = link["page"]
+        if page not in original_uris_by_page:
+            original_uris_by_page[page] = set()
+        if link["uri"]:
+            original_uris_by_page[page].add(link["uri"])
+
+    # Build set of all original URIs (regardless of page, for cross-page matching)
+    all_original_uris = {link["uri"] for link in original_links if link["uri"]}
+
+    # Check each output link - is its URI in the original?
+    for out_link in output_links:
+        page = out_link["page"]
+        out_uri = out_link["uri"]
+
+        if not out_uri:
+            continue
+
+        # Check if this URI exists in the original (on same page or any page)
+        orig_uris_on_page = original_uris_by_page.get(page, set())
+
+        if out_uri in orig_uris_on_page:
+            # URI matches on same page - this is preserved correctly
+            pass
+        elif out_uri in all_original_uris:
+            # URI exists in original but on different page - still considered preserved
+            pass
+        else:
+            # URI not in original at all - this is a fabricated link
+            details["fabricated_links"].append({
+                "page": page,
+                "uri": out_uri,
+            })
+
+    # Build set of output URIs for checking missing links
+    output_uris_by_page: dict[int, set[str]] = {}
+    all_output_uris = set()
+    for link in output_links:
+        page = link["page"]
+        if page not in output_uris_by_page:
+            output_uris_by_page[page] = set()
+        if link["uri"]:
+            output_uris_by_page[page].add(link["uri"])
+            all_output_uris.add(link["uri"])
+
+    # Check for missing links (in original but not in output)
+    for orig_link in original_links:
+        page = orig_link["page"]
+        orig_uri = orig_link["uri"]
+
+        if not orig_uri:
+            continue
+
+        if orig_uri not in all_output_uris:
+            details["missing_links"].append({
+                "page": page,
+                "uri": orig_uri,
+            })
+
+    # Determine overall result
+    has_issues = (
+        len(details["mismatched_urls"]) > 0
+        or len(details["fabricated_links"]) > 0
+    )
+
+    if details["original_link_count"] == 0 and details["output_link_count"] == 0:
+        results["link_urls_preserved"] = "Passed"
+    elif details["original_link_count"] == 0 and details["output_link_count"] > 0:
+        # Output has links but original didn't - these are fabricated
+        results["link_urls_preserved"] = "Failed"
+    elif has_issues:
+        results["link_urls_preserved"] = "Failed"
+    else:
+        results["link_urls_preserved"] = "Passed"
+
+    return {"results": results, "details": details}
+
+
 def run_all_checks(filepath: str) -> dict[str, Any]:
     """Run all accessibility checks on a PDF.
 

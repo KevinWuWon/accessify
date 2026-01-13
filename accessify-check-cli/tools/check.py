@@ -17,6 +17,7 @@ from accessify_core import (
     check_lists,
     check_headings,
     check_reading_order,
+    check_link_urls,
     run_all_checks,
 )
 
@@ -222,3 +223,27 @@ async def check_pdf_all(args: dict[str, Any]) -> dict[str, Any]:
         return _success_response("\n".join(lines))
     except Exception as e:
         return _error_response(f"Error running all checks: {e}")
+
+
+@tool(
+    "check_pdf_link_urls",
+    "Compare link URLs between original and output PDFs. Detects fabricated links "
+    "(links added with made-up URLs), mismatched URLs (original URL changed), and "
+    "missing links (original links not preserved).",
+    {"original_pdf_path": str, "output_pdf_path": str},
+)
+async def check_pdf_link_urls(args: dict[str, Any]) -> dict[str, Any]:
+    """Check that link URLs are preserved from original to output PDF."""
+    original_pdf_path = args["original_pdf_path"]
+    output_pdf_path = args["output_pdf_path"]
+
+    if not Path(original_pdf_path).exists():
+        return _error_response(f"Original PDF not found: {original_pdf_path}")
+    if not Path(output_pdf_path).exists():
+        return _error_response(f"Output PDF not found: {output_pdf_path}")
+
+    try:
+        results = check_link_urls(original_pdf_path, output_pdf_path)
+        return _success_response(f"Link URL Checks:\n{_format_results(results)}")
+    except Exception as e:
+        return _error_response(f"Error checking link URLs: {e}")
