@@ -40,6 +40,7 @@ from tools import (
     check_pdf_headings,
     check_pdf_reading_order,
     check_pdf_all,
+    get_table_spans_tool,
 )
 
 # Load environment variables
@@ -131,6 +132,7 @@ The checker found problems which may prevent the document from being fully acces
 | Regularity | [status] | Tables must contain the same number of columns in each row and rows in each column |
 | Summary | [status] | Tables must have a summary |
 | Row headers | [status] | Tables use TH with Scope:Row for row headers |
+| Merged cell spans | [status] | Visually merged cells have correct ColSpan/RowSpan tags |
 
 ### Lists
 
@@ -165,16 +167,26 @@ Use one of these status values for each rule:
 - `check_pdf_headings` - Heading hierarchy checks
 - `check_pdf_reading_order` - Reading order check
 - `check_pdf_all` - Run all checks at once (useful for quick overview)
+- `get_table_spans` - Get tagged ColSpan/RowSpan values from PDF structure tree
 - `Read` - Built-in tool to visually examine the PDF
 
 ## Workflow
 
 1. Call `check_pdf_all` to get an overview of all checks
-2. Optionally call individual check tools if you need more detail
-3. Use `Read` to visually examine the PDF for manual check items like color contrast
-4. Generate and return the complete markdown report as your final message
+2. Use `Read` to visually examine the PDF - this is REQUIRED, not optional
+3. For tables: Look for cells that visually span multiple columns or rows (merged cells). Common examples:
+   - Group headers like "Exams" spanning over "Exam 1", "Exam 2", "Final"
+   - Row headers spanning multiple rows
+   - "Total" cells spanning columns
+4. If you see ANY visually merged cells, you MUST call `get_table_spans` to verify the tagged ColSpan/RowSpan values match
+5. Mark "Merged cell spans" as:
+   - **Failed** if visual merged cells exist but tags show colspan=1/rowspan=1 for all cells
+   - **Failed** if the tagged span values don't match the visual layout
+   - **Passed** only if all visual merged cells have correct matching ColSpan/RowSpan tags, OR if there are no merged cells
+6. Generate and return the complete markdown report as your final message
 
 IMPORTANT: Do NOT use the Write tool. Return the report directly as text.
+IMPORTANT: You MUST use the Read tool to view the PDF and MUST call get_table_spans if any tables have visually merged cells.
 """
 
 
@@ -209,6 +221,7 @@ async def check_pdf_accessibility(input_pdf: str) -> dict[str, Any]:
             check_pdf_headings,
             check_pdf_reading_order,
             check_pdf_all,
+            get_table_spans_tool,
         ],
     )
 
@@ -226,6 +239,7 @@ async def check_pdf_accessibility(input_pdf: str) -> dict[str, Any]:
             "mcp__accessify-check__check_pdf_headings",
             "mcp__accessify-check__check_pdf_reading_order",
             "mcp__accessify-check__check_pdf_all",
+            "mcp__accessify-check__get_table_spans",
             "Read",
         ],
         permission_mode="bypassPermissions",

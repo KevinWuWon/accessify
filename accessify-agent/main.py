@@ -31,7 +31,7 @@ from claude_agent_sdk import (
 )
 from dotenv import load_dotenv
 
-from tools import apply_annotations, extract_elements, verify_accessibility_tool
+from tools import apply_annotations, extract_elements, verify_accessibility_tool, get_table_spans_tool
 
 # Load environment variables
 load_dotenv()
@@ -55,9 +55,10 @@ You have access to these tools:
 1. **extract_elements** - Extract all text, images, links, and tables from the PDF
 2. **apply_annotations** - Apply accessibility annotations to create the accessible PDF
 3. **verify_accessibility** - Verify the accessibility features in the output PDF
-4. **Read** (built-in) - Read the PDF visually to understand its structure
+4. **get_table_spans** - Get the tagged ColSpan/RowSpan values from PDF structure tree
+5. **Read** (built-in) - Read the PDF visually to understand its structure
 
-Follow this 5-step process:
+Follow this 6-step process:
 
 ### Step 1: Extract Elements
 Use `extract_elements` to get a JSON structure of all PDF content including:
@@ -84,8 +85,8 @@ Based on your analysis, create the annotations JSON with semantic roles:
 - L: List container (with children array)
 - LI: List item (with parent reference)
 - Table: Table container (with children array and summary)
-- TH: Table header cell (use `"scope": "Column"` for column headers in header row, `"scope": "Row"` for row headers in first column)
-- TD: Table data cell
+- TH: Table header cell (use `"scope": "Column"` for column headers, `"scope": "Row"` for row headers). For merged cells, add `"colspan": N` and/or `"rowspan": N`
+- TD: Table data cell. For merged cells, add `"colspan": N` and/or `"rowspan": N`
 - Figure: Images (MUST include alt text)
 - Link: Hyperlinks (MUST include uri and text_ref)
 - skip: Decorative elements, page numbers
@@ -107,11 +108,13 @@ Based on your analysis, create the annotations JSON with semantic roles:
     {"id": "list1", "role": "L", "children": ["p0_e2", "p0_e3"]},
     {"id": "p0_e2", "role": "LI", "parent": "list1"},
     {"id": "p0_e3", "role": "LI", "parent": "list1"},
-    {"id": "p0_table0", "role": "Table", "summary": "Table description", "children": ["p0_table0_r0c0", "p0_table0_r0c1", "p0_table0_r1c0", "p0_table0_r1c1"]},
+    {"id": "p0_table0", "role": "Table", "summary": "Table description", "children": ["p0_table0_r0c0", "p0_table0_r0c1", "p0_table0_r0c2", "p0_table0_r1c0", "p0_table0_r1c1", "p0_table0_r1c2"]},
     {"id": "p0_table0_r0c0", "role": "TH", "scope": "Column", "parent": "p0_table0"},
-    {"id": "p0_table0_r0c1", "role": "TH", "scope": "Column", "parent": "p0_table0"},
-    {"id": "p0_table0_r1c0", "role": "TH", "scope": "Row", "parent": "p0_table0"},
+    {"id": "p0_table0_r0c1", "role": "TH", "scope": "Column", "colspan": 2, "parent": "p0_table0"},
+    {"id": "p0_table0_r0c2", "role": "TH", "scope": "Column", "parent": "p0_table0"},
+    {"id": "p0_table0_r1c0", "role": "TH", "scope": "Row", "rowspan": 2, "parent": "p0_table0"},
     {"id": "p0_table0_r1c1", "role": "TD", "parent": "p0_table0"},
+    {"id": "p0_table0_r1c2", "role": "TD", "parent": "p0_table0"},
     {"id": "link1", "role": "Link", "uri": "https://example.com", "text_ref": "p0_e5"}
   ]
 }
@@ -124,7 +127,7 @@ Use `apply_annotations` with:
 - The extracted elements JSON (as a string)
 - The output PDF path
 
-### Step 5: Verify
+### Step 5: Verify Basic Checks
 The apply_annotations tool automatically runs verification. Check that all pass:
 - Marked: PASS
 - Structure Tree: PASS
@@ -135,6 +138,22 @@ The apply_annotations tool automatically runs verification. Check that all pass:
 - Tagged Links: PASS (if document has links)
 
 If any checks fail, analyze what's wrong and try again with corrected annotations.
+
+### Step 6: Verify Merged Cell Spans
+If the document has tables with visually merged cells (cells spanning multiple rows or columns):
+1. Use `Read` to view the output PDF and identify any visually merged cells
+2. Use `get_table_spans` to get the tagged ColSpan/RowSpan values from the structure tree
+3. Compare: Every visually merged cell must have matching ColSpan/RowSpan values in the tags
+   - A cell spanning 3 columns visually must have `colspan=3` in the structure
+   - A cell spanning 2 rows visually must have `rowspan=2` in the structure
+4. If there are mismatches, report which cells have incorrect spans
+
+**Common merged cell patterns to look for:**
+- Group headers spanning multiple columns (e.g., "Exams" over "Exam 1", "Exam 2", "Final")
+- Row headers spanning multiple rows
+- "Total" or summary rows spanning columns
+
+If merged cells are tagged incorrectly (all have colspan=1, rowspan=1 when they visually span more), this is a failure that needs to be fixed in the annotations.
 
 ## Important Rules
 
@@ -191,7 +210,7 @@ async def make_pdf_accessible(input_pdf: str, output_pdf: str | None = None) -> 
     accessify_server = create_sdk_mcp_server(
         name="accessify",
         version="1.0.0",
-        tools=[extract_elements, apply_annotations, verify_accessibility_tool],
+        tools=[extract_elements, apply_annotations, verify_accessibility_tool, get_table_spans_tool],
     )
 
     # Configure the agent
@@ -202,6 +221,7 @@ async def make_pdf_accessible(input_pdf: str, output_pdf: str | None = None) -> 
             "mcp__accessify__extract_elements",
             "mcp__accessify__apply_annotations",
             "mcp__accessify__verify_accessibility",
+            "mcp__accessify__get_table_spans",
             "Read",  # Built-in tool for PDF visual analysis
         ],
         permission_mode="bypassPermissions",

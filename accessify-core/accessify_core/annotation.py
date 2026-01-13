@@ -47,6 +47,8 @@ class AnnotatedElement:
     col: Optional[int] = None
     is_header: bool = False
     scope: Optional[str] = None  # For TH: "Column" or "Row"
+    colspan: int = 1  # For TH/TD: number of columns this cell spans
+    rowspan: int = 1  # For TH/TD: number of rows this cell spans
     # Link annotation reference (set during processing)
     link_annot_ref: Optional[Any] = None
 
@@ -180,6 +182,8 @@ def load_annotations(annotations_path: str, elements_path: Optional[str] = None)
             col=col,
             is_header=is_header,
             scope=item.get('scope'),  # "Column" or "Row" for TH elements
+            colspan=item.get('colspan', 1),  # Number of columns cell spans
+            rowspan=item.get('rowspan', 1),  # Number of rows cell spans
         ))
 
     return annotations, annotated
@@ -523,8 +527,17 @@ def build_structure_tree(pdf: Pdf, elements: List[AnnotatedElement]) -> None:
             attrs = Dictionary({
                 "/O": Name("/Table"),  # Owner is Table
                 "/Scope": Name(scope_value),
-                "/ColSpan": 1,  # Default column span
-                "/RowSpan": 1,  # Default row span
+                "/ColSpan": elem.colspan,  # Number of columns this cell spans
+                "/RowSpan": elem.rowspan,  # Number of rows this cell spans
+            })
+            struct_elem["/A"] = attrs
+        
+        # Add span attributes for table data cells (TD) if they span multiple rows/cols
+        if elem.role == "TD" and (elem.colspan > 1 or elem.rowspan > 1):
+            attrs = Dictionary({
+                "/O": Name("/Table"),  # Owner is Table
+                "/ColSpan": elem.colspan,
+                "/RowSpan": elem.rowspan,
             })
             struct_elem["/A"] = attrs
 

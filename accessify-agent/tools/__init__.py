@@ -3,9 +3,11 @@
 from .extract import extract_elements
 from .apply import apply_annotations
 from .verify import verify_accessibility_tool
+from .check_table_spans import get_table_spans_tool
 
 __all__ = [
     "extract_elements",
     "apply_annotations",
     "verify_accessibility_tool",
+    "get_table_spans_tool",
 ]

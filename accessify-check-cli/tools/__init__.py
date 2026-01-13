@@ -11,6 +11,7 @@ from .check import (
     check_pdf_reading_order,
     check_pdf_all,
 )
+from .check_table_spans import get_table_spans_tool
 
 __all__ = [
     "check_pdf_document",
@@ -22,4 +23,5 @@ __all__ = [
     "check_pdf_headings",
     "check_pdf_reading_order",
     "check_pdf_all",
+    "get_table_spans_tool",
 ]
