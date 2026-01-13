@@ -475,47 +475,16 @@ def build_structure_tree(pdf: Pdf, elements: List[AnnotatedElement]) -> None:
                 rows: Dict[int, List[str]] = {}
                 other_children: List[str] = []  # Children that aren't TH/TD cells
 
-                def parse_row_col_from_id(cell_id: str) -> Tuple[Optional[int], Optional[int]]:
-                    """Parse row/col from cell ID like 'p0_table0_r1c2'."""
-                    import re
-                    match = re.search(r'_r(\d+)c(\d+)$', cell_id)
-                    if match:
-                        return int(match.group(1)), int(match.group(2))
-                    return None, None
-
                 for child_id in child_ids:
                     child_elem = next((e for e in elements if e.id == child_id), None)
-                    if child_elem and child_elem.role in ("TH", "TD"):
-                        # Try to get row from element, fallback to parsing from ID
-                        row_num = child_elem.row
-                        col_num = child_elem.col
-                        if row_num is None:
-                            row_num, col_num = parse_row_col_from_id(child_id)
-                            if row_num is not None:
-                                child_elem.row = row_num
-                                child_elem.col = col_num
-                        if row_num is not None:
-                            if row_num not in rows:
-                                rows[row_num] = []
-                            rows[row_num].append(child_id)
-                        else:
-                            other_children.append(child_id)
+                    if child_elem and child_elem.role in ("TH", "TD") and child_elem.row is not None:
+                        if child_elem.row not in rows:
+                            rows[child_elem.row] = []
+                        rows[child_elem.row].append(child_id)
                     else:
                         other_children.append(child_id)
 
                 if rows:
-                    # Determine max columns for regularity
-                    max_cols = 0
-                    for row_num, row_cells in rows.items():
-                        col_count = 0
-                        for cid in row_cells:
-                            cell_elem = next((e for e in elements if e.id == cid), None)
-                            if cell_elem and cell_elem.col is not None:
-                                col_count = max(col_count, cell_elem.col + 1)
-                            else:
-                                col_count += 1
-                        max_cols = max(max_cols, col_count)
-
                     # Create TR for each row
                     tr_refs = []
                     for row_num in sorted(rows.keys()):
@@ -533,23 +502,10 @@ def build_structure_tree(pdf: Pdf, elements: List[AnnotatedElement]) -> None:
                         ))
 
                         cell_refs = []
-                        cols_present = set()
                         for cell_id in row_cells_sorted:
                             cell_ref = build_nested_structure(cell_id, tr_ref)
                             if cell_ref:
                                 cell_refs.append(cell_ref)
-                                cell_elem = next((e for e in elements if e.id == cell_id), None)
-                                if cell_elem and cell_elem.col is not None:
-                                    cols_present.add(cell_elem.col)
-
-                        # Pad row with empty TD cells for regularity if needed
-                        while len(cell_refs) < max_cols:
-                            empty_td = Dictionary({
-                                "/Type": Name("/StructElem"),
-                                "/S": Name("/TD"),
-                                "/P": tr_ref,
-                            })
-                            cell_refs.append(pdf.make_indirect(empty_td))
 
                         if cell_refs:
                             tr_elem["/K"] = Array(cell_refs)
@@ -664,7 +620,7 @@ def build_structure_tree(pdf: Pdf, elements: List[AnnotatedElement]) -> None:
     # Set document children
     doc_elem["/K"] = Array(top_level_refs)
 
-    # Build ParentTree for reverse MCID and annotation lookup
+    # Build ParentTree for reverse MCID lookup
     elements_by_page: Dict[int, List[AnnotatedElement]] = {}
     for elem in elements:
         if elem.mcid is not None:
@@ -683,18 +639,6 @@ def build_structure_tree(pdf: Pdf, elements: List[AnnotatedElement]) -> None:
 
         parent_tree_nums.append(page_idx)
         parent_tree_nums.append(page_struct_refs)
-
-    # Add StructParent entries for link annotations
-    # StructParent values start after the highest page index
-    struct_parent_counter = max(elements_by_page.keys()) + 1 if elements_by_page else 0
-    for elem in elements:
-        if elem.role == "Link" and elem.link_annot_ref is not None and elem.id in struct_elem_refs:
-            # Set StructParent on the annotation
-            elem.link_annot_ref["/StructParent"] = struct_parent_counter
-            # Add mapping from StructParent to structure element
-            parent_tree_nums.append(struct_parent_counter)
-            parent_tree_nums.append(struct_elem_refs[elem.id])
-            struct_parent_counter += 1
 
     parent_tree = Dictionary({
         "/Nums": parent_tree_nums,
