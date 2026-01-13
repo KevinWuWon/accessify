@@ -131,6 +131,64 @@ def load_annotations(annotations_path: str, elements_path: Optional[str] = None)
 
     # Process structure annotations
     annotated = []
+    
+    # Pre-process tables with row-based format (new format)
+    # This allows the agent to describe tables by visual structure instead of cell IDs
+    for item in annotations.get('structure', []):
+        if item.get('role') == 'Table' and 'rows' in item:
+            # New format: Table with rows array
+            # Convert to old format with generated cell IDs
+            table_id = item['id']
+            table_details = tables_lookup.get(table_id, {})
+            page = table_details.get('page', 0)
+            
+            # Generate cell annotations from rows
+            generated_children = []
+            for row_idx, row_data in enumerate(item.get('rows', [])):
+                col_idx = 0
+                for cell in row_data.get('cells', []):
+                    cell_text = cell.get('text', '')
+                    cell_role = cell.get('role', 'TD')
+                    
+                    # Generate a cell ID based on row/col
+                    cell_id = f"{table_id}_r{row_idx}c{col_idx}"
+                    generated_children.append(cell_id)
+                    
+                    # Create the cell annotation
+                    cell_annotation = {
+                        'id': cell_id,
+                        'role': cell_role,
+                        'parent': table_id,
+                        'text': cell_text,  # Store text for matching
+                        'row': row_idx,
+                        'col': col_idx,
+                    }
+                    if cell.get('scope'):
+                        cell_annotation['scope'] = cell['scope']
+                    if cell.get('colspan'):
+                        cell_annotation['colspan'] = cell['colspan']
+                    if cell.get('rowspan'):
+                        cell_annotation['rowspan'] = cell['rowspan']
+                    
+                    # Add to lookup so it can be found
+                    all_lookup[cell_id] = {
+                        'page': page,
+                        'bbox': table_details.get('bbox', [0, 0, 100, 100]),
+                        'text': cell_text,
+                        'row': row_idx,
+                        'col': col_idx,
+                        'is_header': cell_role == 'TH',
+                    }
+                    
+                    # Insert cell annotation into structure
+                    annotations['structure'].append(cell_annotation)
+                    
+                    # Advance column by colspan (cells after this start at col + colspan)
+                    col_idx += cell.get('colspan', 1)
+            
+            # Update table's children to reference generated cells
+            item['children'] = generated_children
+    
     for item in annotations.get('structure', []):
         elem_id = item['id']
         role = item.get('role', 'P')
@@ -1026,12 +1084,29 @@ def apply_accessibility(
                 element_order_by_page[e.page] = []
             element_order_by_page[e.page].append(e.id)
 
+    # Add cells from row-based table format (generated in load_annotations)
+    # These cells have text content but no bbox yet - PyMuPDF will find bboxes
+    for e in elements:
+        if e.role in ('TH', 'TD') and e.text:
+            page_num = e.page
+            if page_num not in table_cells_by_page:
+                table_cells_by_page[page_num] = []
+            # Only add if not already present (from elements file)
+            if not any(c['id'] == e.id for c in table_cells_by_page[page_num]):
+                table_cells_by_page[page_num].append({
+                    'id': e.id,
+                    'text': e.text,
+                    'row': e.row,
+                    'col': e.col,
+                })
+
     # Count by role
     role_counts: Dict[str, int] = {}
     for e in elements:
         role_counts[e.role] = role_counts.get(e.role, 0) + 1
 
     # Use PyMuPDF to get proper cell bboxes for table cells
+    # Match cells by TEXT CONTENT (works with both old cell-id format and new row-based format)
     if HAS_FITZ and table_cells_by_page:
         try:
             fitz_doc = fitz.open(input_path)
@@ -1040,28 +1115,40 @@ def apply_accessibility(
                     fitz_page = fitz_doc[page_num]
                     tables = fitz_page.find_tables()
                     
-                    # Build a mapping from (row, col) to cell bbox
-                    cell_bbox_map: Dict[Tuple[int, int], Tuple[float, float, float, float]] = {}
+                    # Build a mapping from text content to cell bbox
+                    text_to_bbox: Dict[str, Tuple[float, float, float, float]] = {}
                     for table in tables.tables:
-                        # Get extracted data to understand row/col structure
-                        extracted = table.extract()
-                        for row_idx, row in enumerate(extracted):
-                            for col_idx, cell_text in enumerate(row):
-                                # Find the cell bbox for this row/col
-                                # PyMuPDF cells are in order, but we need to match by content
-                                for cell_bbox in table.cells:
-                                    rect = fitz.Rect(cell_bbox)
-                                    text_in_cell = fitz_page.get_text('text', clip=rect).strip()
-                                    if cell_text and text_in_cell and cell_text.strip() == text_in_cell:
-                                        cell_bbox_map[(row_idx, col_idx)] = cell_bbox
-                                        break
+                        for cell_bbox in table.cells:
+                            rect = fitz.Rect(cell_bbox)
+                            text_in_cell = fitz_page.get_text('text', clip=rect).strip()
+                            if text_in_cell:
+                                # Use first occurrence of each text (for duplicates like "15%")
+                                # Key by text + approximate position to handle duplicates
+                                key = text_in_cell
+                                if key not in text_to_bbox:
+                                    text_to_bbox[key] = cell_bbox
                     
-                    # Update cells with bboxes
+                    # Update cells with bboxes by matching text content
+                    used_bboxes = set()  # Track which bboxes we've used
                     for cell in cells:
-                        row = cell.get('row')
-                        col = cell.get('col')
-                        if row is not None and col is not None and (row, col) in cell_bbox_map:
-                            cell['bbox'] = cell_bbox_map[(row, col)]
+                        cell_text = cell.get('text', '').strip()
+                        if cell_text:
+                            # Try exact match first
+                            if cell_text in text_to_bbox and id(text_to_bbox[cell_text]) not in used_bboxes:
+                                cell['bbox'] = text_to_bbox[cell_text]
+                                used_bboxes.add(id(text_to_bbox[cell_text]))
+                            else:
+                                # For duplicate text, scan all cells
+                                for table in tables.tables:
+                                    for cell_bbox in table.cells:
+                                        if id(cell_bbox) in used_bboxes:
+                                            continue
+                                        rect = fitz.Rect(cell_bbox)
+                                        text_in_cell = fitz_page.get_text('text', clip=rect).strip()
+                                        if text_in_cell == cell_text:
+                                            cell['bbox'] = cell_bbox
+                                            used_bboxes.add(id(cell_bbox))
+                                            break
             fitz_doc.close()
         except Exception as e:
             pass  # Fall back to no bboxes

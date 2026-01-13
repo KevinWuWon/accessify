@@ -181,7 +181,8 @@ def extract_links(pdf_path: str) -> Dict[int, List[Dict]]:
 
 def extract_tables_with_cells(pdf_path: str) -> Dict[int, List[TableInfo]]:
     """
-    Extract tables with their cell structure.
+    Extract tables - just detect table locations and IDs.
+    The agent should describe table structure visually using the Read tool.
     Returns: {page_num: [TableInfo, ...]}
     """
     tables_by_page: Dict[int, List[TableInfo]] = {}
@@ -195,36 +196,14 @@ def extract_tables_with_cells(pdf_path: str) -> Dict[int, List[TableInfo]]:
 
                 for t_idx, table in enumerate(tables):
                     table_id = f"p{page_num}_table{t_idx}"
-                    extracted = table.extract()
-
-                    cells = []
-                    if extracted:
-                        num_rows = len(extracted)
-                        num_cols = max(len(row) for row in extracted) if extracted else 0
-
-                        # Determine header row (usually first row)
-                        for row_idx, row in enumerate(extracted):
-                            is_header_row = (row_idx == 0)
-
-                            for col_idx, cell_text in enumerate(row):
-                                cell_id = f"{table_id}_r{row_idx}c{col_idx}"
-                                cells.append({
-                                    "id": cell_id,
-                                    "text": cell_text or "",
-                                    "row": row_idx,
-                                    "col": col_idx,
-                                    "is_header": is_header_row,
-                                })
-                    else:
-                        num_rows = 0
-                        num_cols = 0
-
+                    
+                    # Just provide table location - agent describes structure visually
                     tables_by_page[page_num].append(TableInfo(
                         id=table_id,
                         bbox=[round(x, 1) for x in table.bbox],
-                        rows=num_rows,
-                        cols=num_cols,
-                        cells=cells,
+                        rows=0,  # Agent determines from visual
+                        cols=0,  # Agent determines from visual
+                        cells=[],  # Agent describes cells using row-based format
                     ))
 
     return tables_by_page

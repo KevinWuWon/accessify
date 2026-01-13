@@ -65,15 +65,22 @@ Use `extract_elements` to get a JSON structure of all PDF content including:
 - Text elements with font size, bold detection, position
 - Images with bounding boxes
 - Links with URIs and positions
-- Tables with cell structure
+- Table IDs and locations (you will describe table structure visually)
 
-### Step 2: Visual Analysis
+### Step 2: Visual Analysis (CRITICAL FOR TABLES)
 Use the built-in `Read` tool to view the PDF and understand its visual structure:
 - Identify headings by size, boldness, position
 - Spot lists (bulleted or numbered items)
-- Understand table structure and header rows
+- **TABLES: Count EVERY cell you see and note merged cells carefully**
 - Find images that need alt text descriptions
 - Locate hyperlinks and potential links (underlined text, book titles)
+
+**For tables, visually identify:**
+- How many rows are there?
+- How many columns in each row?
+- Which cells span multiple columns (colspan) or rows (rowspan)?
+- Which cells are headers (TH) vs data (TD)?
+- Include ALL cells with their exact text content
 
 ### Step 3: Create Annotations
 Based on your analysis, create the annotations JSON with semantic roles:
@@ -85,15 +92,15 @@ Based on your analysis, create the annotations JSON with semantic roles:
 - L: List container (with children array)
 - LI: List item (with parent reference)
 - Table: Table container (with children array and summary)
-- TH: Table header cell (use `"scope": "Column"` for column headers, `"scope": "Row"` for row headers). For merged cells, add `"colspan": N` and/or `"rowspan": N`
-- TD: Table data cell. For merged cells, add `"colspan": N` and/or `"rowspan": N`
+- TH: Table header cell (use `"scope": "Column"` for column headers, `"scope": "Row"` for row headers)
+- TD: Table data cell
 - Figure: Images (MUST include alt text)
 - Link: Hyperlinks (MUST include uri and text_ref)
 - skip: Decorative elements, page numbers
 
 **Required nesting:**
 - Lists: L -> LI (script auto-creates LBody)
-- Tables: Table -> TH/TD (script auto-creates TR wrappers from row numbers)
+- Tables: Use the row-based format shown below (script auto-creates TR wrappers)
 
 **Annotations JSON format:**
 ```json
@@ -108,17 +115,53 @@ Based on your analysis, create the annotations JSON with semantic roles:
     {"id": "list1", "role": "L", "children": ["p0_e2", "p0_e3"]},
     {"id": "p0_e2", "role": "LI", "parent": "list1"},
     {"id": "p0_e3", "role": "LI", "parent": "list1"},
-    {"id": "p0_table0", "role": "Table", "summary": "Table description", "children": ["p0_table0_r0c0", "p0_table0_r0c1", "p0_table0_r0c2", "p0_table0_r1c0", "p0_table0_r1c1", "p0_table0_r1c2"]},
-    {"id": "p0_table0_r0c0", "role": "TH", "scope": "Column", "parent": "p0_table0"},
-    {"id": "p0_table0_r0c1", "role": "TH", "scope": "Column", "colspan": 2, "parent": "p0_table0"},
-    {"id": "p0_table0_r0c2", "role": "TH", "scope": "Column", "parent": "p0_table0"},
-    {"id": "p0_table0_r1c0", "role": "TH", "scope": "Row", "rowspan": 2, "parent": "p0_table0"},
-    {"id": "p0_table0_r1c1", "role": "TD", "parent": "p0_table0"},
-    {"id": "p0_table0_r1c2", "role": "TD", "parent": "p0_table0"},
     {"id": "link1", "role": "Link", "uri": "https://example.com", "text_ref": "p0_e5"}
   ]
 }
 ```
+
+**Table format (IMPORTANT - use this row-based format for all tables):**
+Describe tables by what you SEE visually - list each row with its cells. The system matches cell text to content automatically.
+
+```json
+{
+  "id": "p0_table0",
+  "role": "Table",
+  "summary": "Course grading breakdown by assignment type",
+  "rows": [
+    {"cells": [
+      {"text": "Homework", "role": "TH", "scope": "Column", "rowspan": 2},
+      {"text": "Exams", "role": "TH", "scope": "Column", "colspan": 3},
+      {"text": "Projects", "role": "TH", "scope": "Column", "colspan": 3}
+    ]},
+    {"cells": [
+      {"text": "1", "role": "TH", "scope": "Column"},
+      {"text": "2", "role": "TH", "scope": "Column"},
+      {"text": "Final", "role": "TH", "scope": "Column"},
+      {"text": "1", "role": "TH", "scope": "Column"},
+      {"text": "2", "role": "TH", "scope": "Column"},
+      {"text": "Final", "role": "TH", "scope": "Column"}
+    ]},
+    {"cells": [
+      {"text": "15%", "role": "TD"},
+      {"text": "15%", "role": "TD"},
+      {"text": "15%", "role": "TD"},
+      {"text": "20%", "role": "TD"},
+      {"text": "10%", "role": "TD"},
+      {"text": "10%", "role": "TD"},
+      {"text": "15%", "role": "TD"}
+    ]}
+  ]
+}
+```
+
+**Key table rules:**
+- Describe cells in visual reading order (left to right, top to bottom)
+- Use `colspan` when a cell spans multiple columns horizontally
+- Use `rowspan` when a cell spans multiple rows vertically  
+- Cells with rowspan appear in the row where they START (not repeated in subsequent rows)
+- Row headers (first column that identifies each row) use `"scope": "Row"`
+- Column headers (top row that labels each column) use `"scope": "Column"`
 
 ### Step 4: Apply Annotations
 Use `apply_annotations` with:
@@ -169,14 +212,51 @@ If merged cells are tagged incorrectly (all have colspan=1, rowspan=1 when they 
 ## Table Header Examples
 
 **Schedule table (Week, Topic, Reading):**
-- First row: TH with scope="Column" for "Week", "Topic", "Reading Assignment"
-- First column (Week 1, Week 2, ...): TH with scope="Row" (these identify each row!)
-- Other cells: TD
+```json
+{"id": "p0_table0", "role": "Table", "summary": "Course schedule by week",
+ "rows": [
+   {"cells": [
+     {"text": "Week", "role": "TH", "scope": "Column"},
+     {"text": "Topic", "role": "TH", "scope": "Column"},
+     {"text": "Reading", "role": "TH", "scope": "Column"}
+   ]},
+   {"cells": [
+     {"text": "Week 1", "role": "TH", "scope": "Row"},
+     {"text": "Introduction", "role": "TD"},
+     {"text": "Ch. 1", "role": "TD"}
+   ]},
+   {"cells": [
+     {"text": "Week 2", "role": "TH", "scope": "Row"},
+     {"text": "Basics", "role": "TD"},
+     {"text": "Ch. 2", "role": "TD"}
+   ]}
+ ]}
+```
 
-**Data table with row identifiers:**
-- First row headers: TH scope="Column"
-- First column identifiers: TH scope="Row"
-- Data cells: TD
+**Multi-level header table (with merged cells):**
+```json
+{"id": "p0_table0", "role": "Table", "summary": "Quarterly results by region",
+ "rows": [
+   {"cells": [
+     {"text": "Region", "role": "TH", "scope": "Column", "rowspan": 2},
+     {"text": "Q1", "role": "TH", "scope": "Column", "colspan": 2},
+     {"text": "Q2", "role": "TH", "scope": "Column", "colspan": 2}
+   ]},
+   {"cells": [
+     {"text": "Sales", "role": "TH", "scope": "Column"},
+     {"text": "Returns", "role": "TH", "scope": "Column"},
+     {"text": "Sales", "role": "TH", "scope": "Column"},
+     {"text": "Returns", "role": "TH", "scope": "Column"}
+   ]},
+   {"cells": [
+     {"text": "North", "role": "TH", "scope": "Row"},
+     {"text": "$100", "role": "TD"},
+     {"text": "$5", "role": "TD"},
+     {"text": "$120", "role": "TD"},
+     {"text": "$8", "role": "TD"}
+   ]}
+ ]}
+```
 
 Report progress as you work through each step.
 """
