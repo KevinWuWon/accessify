@@ -176,12 +176,6 @@ link_annot["/Contents"] = String(link_text)
 
 ```bash
 uv run accessify samples/syllabus.pdf outputs/syllabus_out.pdf
-
-# With a reference PDF for correct link URLs
-uv run accessify samples/syllabus.pdf outputs/out.pdf --reference samples/syllabus_accessible.pdf
-
-# Vision-first mode (bbox-based approach)
-uv run accessify samples/syllabus.pdf outputs/out.pdf --vision-first
 ```
 
 ### Generate Accessibility Report
