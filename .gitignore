@@ -162,4 +162,4 @@ vite.config.ts.timestamp-*
 scratch/
 
 # sub-repo that we depend on
-pdfplumber/
+vendor/pdfplumber/

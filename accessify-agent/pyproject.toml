@@ -17,7 +17,7 @@ dependencies = [
 
 [tool.uv.sources]
 accessify-core = { path = "../accessify-core", editable = true }
-pdfplumber = { path = "../pdfplumber", editable = true }
+pdfplumber = { path = "../vendor/pdfplumber", editable = true }
 
 [project.optional-dependencies]
 dev = ["pyright>=1.1.0"]

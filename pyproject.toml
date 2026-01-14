@@ -7,9 +7,11 @@ dependencies = [
     "accessify-agent",
     "accessify-check-cli",
     "accessify-viz-cli",
+    "pdfplumber",
 ]
 
 [tool.uv.sources]
 accessify-agent = { path = "accessify-agent", editable = true }
 accessify-check-cli = { path = "accessify-check-cli", editable = true }
 accessify-viz-cli = { path = "accessify-viz-cli", editable = true }
+pdfplumber = { path = "vendor/pdfplumber", editable = true }

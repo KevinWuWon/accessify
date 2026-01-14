@@ -1,19 +1,27 @@
-"""MCP tools for PDF accessibility."""
+"""MCP tools for PDF accessibility.
 
-from .extract import extract_elements
-from .extract_reference_links import extract_reference_links
-from .apply import apply_annotations
-from .apply_by_bbox import apply_annotations_by_bbox
-from .verify import verify_accessibility_tool
-from .check_table_spans import get_table_spans_tool
-from .check_reading_order import verify_reading_order_tool
+Iterative bbox annotation tools for building accessible PDFs:
+- preview_bbox: See what content is captured in a bbox
+- snap_bbox: Tighten a bbox to exactly fit its contents
+- apply_bbox: Stage an annotation for a leaf element
+- group_elements: Group IDs together to form containers
+- finalize_document: Build structure tree and save PDF
+"""
+
+from .bbox_tools import (
+    list_page_text,
+    preview_bbox,
+    snap_bbox,
+    apply_bbox,
+    group_elements,
+    finalize_document,
+)
 
 __all__ = [
-    "extract_elements",
-    "extract_reference_links",
-    "apply_annotations",
-    "apply_annotations_by_bbox",
-    "verify_accessibility_tool",
-    "get_table_spans_tool",
-    "verify_reading_order_tool",
+    "list_page_text",
+    "preview_bbox",
+    "snap_bbox",
+    "apply_bbox",
+    "group_elements",
+    "finalize_document",
 ]

@@ -16,7 +16,7 @@ dependencies = [
 requires-dist = [
     { name = "accessify-core", editable = "accessify-core" },
     { name = "claude-agent-sdk", specifier = ">=0.1.19" },
-    { name = "pdfplumber", editable = "pdfplumber" },
+    { name = "pdfplumber", editable = "vendor/pdfplumber" },
     { name = "pyright", marker = "extra == 'dev'", specifier = ">=1.1.0" },
     { name = "python-dotenv", specifier = ">=1.0.0" },
 ]
@@ -86,6 +86,7 @@ dependencies = [
     { name = "accessify-agent" },
     { name = "accessify-check-cli" },
     { name = "accessify-viz-cli" },
+    { name = "pdfplumber" },
 ]
 
 [package.metadata]
@@ -93,6 +94,7 @@ requires-dist = [
     { name = "accessify-agent", editable = "accessify-agent" },
     { name = "accessify-check-cli", editable = "accessify-check-cli" },
     { name = "accessify-viz-cli", editable = "accessify-viz-cli" },
+    { name = "pdfplumber", editable = "vendor/pdfplumber" },
 ]
 
 [[package]]
@@ -709,7 +711,7 @@ wheels = [
 [[package]]
 name = "pdfplumber"
 version = "0.11.9"
-source = { editable = "pdfplumber" }
+source = { editable = "vendor/pdfplumber" }
 dependencies = [
     { name = "pdfminer-six" },
     { name = "pillow" },
