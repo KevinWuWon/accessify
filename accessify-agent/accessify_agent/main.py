@@ -34,6 +34,7 @@ import pdfplumber
 
 from .tools import (
     list_page_text,
+    detect_tables,
     preview_bbox,
     snap_bbox,
     apply_bbox,
@@ -48,22 +49,25 @@ SYSTEM_PROMPT = """You are an accessibility specialist. Convert a PDF into an ac
 
 ## Tools
 
-1. **list_page_text(pdf_path, page)** - List ALL text on a page with exact bounding boxes. USE THIS FIRST!
-2. **preview_bbox(pdf_path, page, bbox)** - Verify what text is in a specific bounding box
-3. **snap_bbox(page, bbox)** - Get tight coordinates that exactly fit the content
-4. **apply_bbox(page, bbox, role, ...)** - Annotate a leaf element, returns an ID
-5. **group_elements(role, child_ids, ...)** - Group IDs into containers (Table, TR, L)
-6. **finalize_document(output_path, title, author, lang)** - Build the accessible PDF
+1. **list_page_text(pdf_path, page)** - List ALL text on a page with exact bounding boxes
+2. **detect_tables(pdf_path, page)** - Auto-detect tables and get exact cell bboxes. USE THIS FOR TABLES!
+3. **preview_bbox(pdf_path, page, bbox)** - Verify what text is in a specific bounding box
+4. **snap_bbox(page, bbox)** - Get tight coordinates that exactly fit the content
+5. **apply_bbox(page, bbox, role, ...)** - Annotate a leaf element, returns an ID
+6. **group_elements(role, child_ids, ...)** - Group IDs into containers (Table, TR, L)
+7. **finalize_document(output_path, title, author, lang)** - Build the accessible PDF
 
 ## Workflow
 
 1. **View the PDF** using `Read` tool to understand its visual structure
 2. **Plan the tree**: Identify what elements exist (headings, paragraphs, lists, tables, figures) and their hierarchy
-3. **Get coordinates**: Call `list_page_text` to see all text with exact bounding boxes
-4. **Annotate leaves**: Use `apply_bbox` with coordinates from list_page_text - save returned IDs
+3. **Get coordinates**:
+   - Call `list_page_text` for regular text elements
+   - Call `detect_tables` to get exact table cell bboxes - this is much easier than finding cell bboxes manually!
+4. **Annotate leaves**: Use `apply_bbox` with the exact coordinates - save returned IDs
 5. **Build containers**: Group elements bottom-up with `group_elements`:
-   - Table cells → TR rows → Table
-   - List items → L
+   - TH/TD cells → TR rows → Table
+   - LI items → L list
 6. **Finalize**: Call `finalize_document` to create the accessible PDF
 
 ## Bounding Box Format
@@ -71,30 +75,40 @@ SYSTEM_PROMPT = """You are an accessibility specialist. Convert a PDF into an ac
 Bbox is `[x0, y0, x1, y1]` in points (72 points = 1 inch):
 - x0, y0 = top-left corner
 - x1, y1 = bottom-right corner
-- Coordinates from page top-left
-
-Page dimensions will be provided. Use preview_bbox to verify you're capturing the right content.
 
 ## Example: Annotating a Table
 
 ```
-# Preview and annotate header cells
-preview_bbox("doc.pdf", 0, [72, 100, 150, 120]) → "Name"
-apply_bbox(0, [72, 100, 150, 120], "TH", scope="Column") → "e1"
+# Use detect_tables to get exact cell bboxes - IT TELLS YOU WHICH CELLS ARE ROW HEADERS!
+detect_tables("doc.pdf", 0) → Shows exact bboxes with TH/TD suggestions
 
-preview_bbox("doc.pdf", 0, [150, 100, 250, 120]) → "Score"
-apply_bbox(0, [150, 100, 250, 120], "TH", scope="Column") → "e2"
+# Example output for a schedule table:
+# Row 0:
+#   [0] TH scope="Column": [72, 100, 120, 120] "Week"
+#   [1] TH scope="Column": [120, 100, 250, 120] "Topic"
+# Row 1:
+#   [0] TH scope="Row": [72, 120, 120, 140] "1"      ← Row header!
+#   [1] TD: [120, 120, 250, 140] "Introduction"
+# Row 2:
+#   [0] TH scope="Row": [72, 140, 120, 160] "2"      ← Row header!
+#   [1] TD: [120, 140, 250, 160] "Kinematics"
+# Note: First column appears to be row headers (use TH with scope="Row")
 
-# Annotate data cells
-apply_bbox(0, [72, 120, 150, 140], "TD") → "e3"
-apply_bbox(0, [150, 120, 250, 140], "TD") → "e4"
+# Follow the tool's suggestions exactly:
+apply_bbox(0, [72, 100, 120, 120], "TH", scope="Column") → "e1"
+apply_bbox(0, [120, 100, 250, 120], "TH", scope="Column") → "e2"
+apply_bbox(0, [72, 120, 120, 140], "TH", scope="Row") → "e3"   # Row header!
+apply_bbox(0, [120, 120, 250, 140], "TD") → "e4"
+apply_bbox(0, [72, 140, 120, 160], "TH", scope="Row") → "e5"   # Row header!
+apply_bbox(0, [120, 140, 250, 160], "TD") → "e6"
 
-# Group into rows
+# Group cells into rows
 group_elements("TR", ["e1", "e2"]) → "g1"
 group_elements("TR", ["e3", "e4"]) → "g2"
+group_elements("TR", ["e5", "e6"]) → "g3"
 
-# Group into table
-group_elements("Table", ["g1", "g2"], summary="Student scores") → "g3"
+# Group rows into table
+group_elements("Table", ["g1", "g2", "g3"], summary="Weekly schedule") → "g4"
 ```
 
 ## Semantic Roles
@@ -119,9 +133,10 @@ group_elements("Table", ["g1", "g2"], summary="Student scores") → "g3"
 2. **No skipped heading levels** - H1→H2→H3, not H1→H3
 3. **Every Figure needs alt text** - Descriptive, not just "image"
 4. **TH cells need scope** - "Column" for column headers, "Row" for row headers
-5. **Annotate in reading order** - Top-to-bottom, left-to-right
-6. **Cover all content** - Every meaningful element needs annotation
-7. **Skip artifacts** - Page numbers, headers/footers, decorative elements
+5. **Row headers are common**: Tables often have BOTH column headers (first row, Scope="Column") AND row headers (first column of data rows, Scope="Row"). If the first column identifies what each row is about (e.g., "Week 1", "Monday", "Product A"), use TH with Scope="Row"
+6. **Annotate in reading order** - Top-to-bottom, left-to-right
+7. **Cover all content** - Every meaningful element needs annotation
+8. **Skip artifacts** - Page numbers, headers/footers, decorative elements
 
 Report progress as you work through the document.
 """
@@ -151,9 +166,10 @@ async def make_pdf_accessible(input_pdf: str, output_pdf: str | None = None) -> 
     print(f"Output: {output_path}")
     print()
 
-    tools = [list_page_text, preview_bbox, snap_bbox, apply_bbox, group_elements, finalize_document]
+    tools = [list_page_text, detect_tables, preview_bbox, snap_bbox, apply_bbox, group_elements, finalize_document]
     allowed_tools = [
         "mcp__accessify__list_page_text",
+        "mcp__accessify__detect_tables",
         "mcp__accessify__preview_bbox",
         "mcp__accessify__snap_bbox",
         "mcp__accessify__apply_bbox",

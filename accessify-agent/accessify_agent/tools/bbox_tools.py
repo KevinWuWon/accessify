@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Optional
 
 from claude_agent_sdk import tool
 
 import pikepdf
 from pikepdf import Pdf, Dictionary, Array, Name, String
+
+import fitz
 
 from accessify_core import (
     extract_words_flat,
@@ -83,15 +84,10 @@ class AnnotationState:
 _state = AnnotationState()
 
 
-def _ensure_initialized(pdf_path: Optional[str] = None) -> None:
+def _ensure_initialized(pdf_path: str) -> None:
     """Ensure state is initialized with page words."""
-    if pdf_path and pdf_path != _state.pdf_path:
+    if pdf_path != _state.pdf_path:
         _state.clear()
-        _state.pdf_path = pdf_path
-        _state.page_words = extract_words_flat(pdf_path)
-    elif not _state.pdf_path:
-        if not pdf_path:
-            raise ValueError("pdf_path required for first call")
         _state.pdf_path = pdf_path
         _state.page_words = extract_words_flat(pdf_path)
 
@@ -156,19 +152,10 @@ async def list_page_text(args: dict[str, Any]) -> dict[str, Any]:
     Returns:
         Text grouped by lines with bounding boxes.
     """
-    pdf_path = args.get("pdf_path")
+    pdf_path = args["pdf_path"]
     page_idx = args["page"]
 
-    try:
-        _ensure_initialized(pdf_path)
-    except ValueError as e:
-        return {"content": [{"type": "text", "text": str(e)}], "is_error": True}
-
-    if not Path(_state.pdf_path).exists():
-        return {
-            "content": [{"type": "text", "text": f"PDF not found: {_state.pdf_path}"}],
-            "is_error": True,
-        }
+    _ensure_initialized(pdf_path)
 
     if page_idx >= len(_state.page_words):
         return {
@@ -205,6 +192,98 @@ async def list_page_text(args: dict[str, Any]) -> dict[str, Any]:
 
 
 @tool(
+    "detect_tables",
+    "Automatically detect tables on a page and get their cell structure with bboxes. "
+    "This gives you the exact bboxes for each cell, making it easy to annotate tables.",
+    {
+        "pdf_path": str,
+        "page": int,
+    },
+)
+async def detect_tables(args: dict[str, Any]) -> dict[str, Any]:
+    """Detect tables on a page using PyMuPDF.
+
+    Args:
+        args: Dictionary with:
+            - pdf_path: Path to the PDF
+            - page: Page index (0-based)
+
+    Returns:
+        List of detected tables with their cell bboxes and text.
+    """
+    pdf_path = args["pdf_path"]
+    page_idx = args["page"]
+
+    _ensure_initialized(pdf_path)
+
+    with fitz.open(_state.pdf_path) as doc:
+        if page_idx >= len(doc):
+            return {
+                "content": [{"type": "text", "text": f"Page {page_idx} out of range (0-{len(doc)-1})"}],
+                "is_error": True,
+            }
+
+        fitz_page = doc[page_idx]
+        tables = fitz_page.find_tables()
+
+        if not tables.tables:
+            return {
+                "content": [{"type": "text", "text": f"No tables detected on page {page_idx}."}],
+            }
+
+        response = f"Found {len(tables.tables)} table(s) on page {page_idx}:\n\n"
+
+        for t_idx, table in enumerate(tables.tables):
+            response += f"## Table {t_idx + 1}\n"
+            response += f"Rows: {table.row_count}, Columns: {table.col_count}\n"
+            response += f"Table bbox: [{table.bbox[0]:.0f}, {table.bbox[1]:.0f}, {table.bbox[2]:.0f}, {table.bbox[3]:.0f}]\n\n"
+
+            # Analyze first column to detect potential row headers
+            first_col_texts = []
+            for row_idx in range(1, table.row_count):  # Skip header row
+                if row_idx < len(table.cells) and 0 < len(table.cells[row_idx]):
+                    cell_bbox = table.cells[row_idx][0]
+                    if cell_bbox:
+                        rect = fitz.Rect(cell_bbox)
+                        text = fitz_page.get_text("text", clip=rect).strip()
+                        first_col_texts.append(text)
+
+            # Heuristic: first column is likely row headers if cells are short identifiers
+            has_row_headers = False
+            if first_col_texts:
+                avg_len = sum(len(t) for t in first_col_texts) / len(first_col_texts)
+                has_row_headers = avg_len < 30 and len(first_col_texts) == len(set(first_col_texts))
+
+            # Extract cell data
+            for row_idx in range(table.row_count):
+                response += f"Row {row_idx}:\n"
+                for col_idx in range(table.col_count):
+                    if row_idx < len(table.cells) and col_idx < len(table.cells[row_idx]):
+                        cell_bbox = table.cells[row_idx][col_idx]
+                        if cell_bbox:
+                            rect = fitz.Rect(cell_bbox)
+                            cell_text = fitz_page.get_text("text", clip=rect).strip()
+
+                            if row_idx == 0:
+                                role = "TH"
+                                scope_hint = ' scope="Column"'
+                            elif col_idx == 0 and has_row_headers:
+                                role = "TH"
+                                scope_hint = ' scope="Row"'
+                            else:
+                                role = "TD"
+                                scope_hint = ""
+
+                            response += f"  [{col_idx}] {role}{scope_hint}: [{cell_bbox[0]:.0f}, {cell_bbox[1]:.0f}, {cell_bbox[2]:.0f}, {cell_bbox[3]:.0f}] \"{cell_text}\"\n"
+                response += "\n"
+
+            if has_row_headers:
+                response += "Note: First column appears to be row headers (use TH with scope=\"Row\")\n\n"
+
+        return {"content": [{"type": "text", "text": response}]}
+
+
+@tool(
     "preview_bbox",
     "See what text content is captured in a bounding box. Use this to verify your bbox "
     "coordinates capture the intended content before applying an annotation.",
@@ -226,20 +305,11 @@ async def preview_bbox(args: dict[str, Any]) -> dict[str, Any]:
     Returns:
         Text content and word details within the bbox.
     """
-    pdf_path = args.get("pdf_path")
+    pdf_path = args["pdf_path"]
     page = args["page"]
     bbox = json.loads(args["bbox"])
 
-    try:
-        _ensure_initialized(pdf_path)
-    except ValueError as e:
-        return {"content": [{"type": "text", "text": str(e)}], "is_error": True}
-
-    if not Path(_state.pdf_path).exists():
-        return {
-            "content": [{"type": "text", "text": f"PDF not found: {_state.pdf_path}"}],
-            "is_error": True,
-        }
+    _ensure_initialized(pdf_path)
 
     words = _get_words_in_bbox(page, bbox)
 
@@ -609,8 +679,8 @@ def build_structure_tree_from_bboxes(
                 "/MCID": bbox.mcid,
             })
 
-        # Add alt text for figures
-        if bbox.alt:
+        # Add alt text for figures only (not other elements)
+        if bbox.role == "Figure" and bbox.alt:
             struct_elem["/Alt"] = String(bbox.alt)
 
         # Add table header attributes
@@ -643,41 +713,55 @@ def build_structure_tree_from_bboxes(
         if bbox.children:
             child_refs = []
 
-            # Special handling for tables - group by rows
+            # Special handling for tables
             if bbox.role == "Table":
-                # Group cells by row
-                rows: dict[int, list[SemanticBbox]] = {}
+                # Check if children are already TRs (from group_elements)
+                children_are_trs = all(c.role == "TR" for c in bbox.children)
+
+                if children_are_trs:
+                    # Children are already TRs - process them recursively
+                    for tr_bbox in bbox.children:
+                        tr_ref = process_bbox_tree(tr_bbox, struct_ref)
+                        child_refs.append(tr_ref)
+                else:
+                    # Children are raw cells - group by row
+                    rows: dict[int, list[SemanticBbox]] = {}
+                    for child in bbox.children:
+                        row_num = child.row if child.row is not None else 0
+                        if row_num not in rows:
+                            rows[row_num] = []
+                        rows[row_num].append(child)
+
+                    # Create TR for each row
+                    for row_num in sorted(rows.keys()):
+                        tr_elem = Dictionary({
+                            "/Type": Name("/StructElem"),
+                            "/S": Name("/TR"),
+                            "/P": struct_ref,
+                            "/Pg": pdf.pages[bbox.children[0].page].obj,
+                        })
+                        tr_ref = pdf.make_indirect(tr_elem)
+
+                        cell_refs = []
+                        for cell_bbox in sorted(rows[row_num], key=lambda c: c.col or 0):
+                            cell_ref = create_struct_elem(cell_bbox, tr_ref)
+                            cell_refs.append(cell_ref)
+
+                        if cell_refs:
+                            tr_elem["/K"] = Array(cell_refs)
+                            child_refs.append(tr_ref)
+
+                if child_refs:
+                    struct_ref["/K"] = Array(child_refs)
+
+            # Special handling for TRs - process TH/TD children
+            elif bbox.role == "TR":
                 for child in bbox.children:
-                    row_num = child.row if child.row is not None else 0
-                    if row_num not in rows:
-                        rows[row_num] = []
-                    rows[row_num].append(child)
+                    cell_ref = create_struct_elem(child, struct_ref)
+                    child_refs.append(cell_ref)
 
-                # Create TR for each row
-                tr_refs = []
-                for row_num in sorted(rows.keys()):
-                    tr_elem = Dictionary({
-                        "/Type": Name("/StructElem"),
-                        "/S": Name("/TR"),
-                        "/P": struct_ref,
-                    })
-                    tr_ref = pdf.make_indirect(tr_elem)
-
-                    cell_refs = []
-                    for cell_bbox in sorted(rows[row_num], key=lambda c: c.col or 0):
-                        cell_ref = create_struct_elem(cell_bbox, tr_ref)
-                        cell_refs.append(cell_ref)
-
-                    if cell_refs:
-                        tr_elem["/K"] = Array(cell_refs)
-                        tr_refs.append(tr_ref)
-
-                if tr_refs:
-                    existing_k = struct_ref.get("/K")
-                    if existing_k:
-                        struct_ref["/K"] = Array([existing_k] + tr_refs)
-                    else:
-                        struct_ref["/K"] = Array(tr_refs)
+                if child_refs:
+                    struct_ref["/K"] = Array(child_refs)
 
             # Special handling for lists
             elif bbox.role == "L":
@@ -825,68 +909,67 @@ async def finalize_document(args: dict[str, Any]) -> dict[str, Any]:
             "is_error": True,
         }
 
-    try:
-        # Find top-level elements (not referenced as children)
-        all_child_ids = set()
-        for elem in _state.elements.values():
-            if elem.children:
-                all_child_ids.update(elem.children)
+    # Find top-level elements (not referenced as children)
+    all_child_ids = set()
+    for elem in _state.elements.values():
+        if elem.children:
+            all_child_ids.update(elem.children)
 
-        top_level_ids = [eid for eid in _state.elements if eid not in all_child_ids]
+    top_level_ids = [eid for eid in _state.elements if eid not in all_child_ids]
 
-        # Sort by page, then by y0 (top-to-bottom), then by x0 (left-to-right)
-        top_level_ids.sort(key=lambda eid: (
-            _state.elements[eid].page,
-            _state.elements[eid].bbox[1],
-            _state.elements[eid].bbox[0],
-        ))
+    # Sort by page, then by y0 (top-to-bottom), then by x0 (left-to-right)
+    top_level_ids.sort(key=lambda eid: (
+        _state.elements[eid].page,
+        _state.elements[eid].bbox[1],
+        _state.elements[eid].bbox[0],
+    ))
 
-        # Convert to SemanticBbox tree
-        semantic_bboxes = [_staged_to_semantic(_state.elements[eid]) for eid in top_level_ids]
+    # Convert to SemanticBbox tree
+    semantic_bboxes = [_staged_to_semantic(_state.elements[eid]) for eid in top_level_ids]
 
-        # Open PDF and apply annotations
-        with Pdf.open(_state.pdf_path) as pdf:
-            total_mcids = 0
+    # Open PDF and apply annotations
+    with Pdf.open(_state.pdf_path) as pdf:
+        total_mcids = 0
 
-            # Helper to collect all bboxes for a page
-            def collect_bboxes_for_page(bboxes: list[SemanticBbox], target_page: int) -> list[SemanticBbox]:
-                result = []
-                for bbox in bboxes:
-                    if bbox.page == target_page:
-                        result.append(bbox)
-                    if bbox.children:
-                        result.extend(collect_bboxes_for_page(bbox.children, target_page))
-                return result
+        # Helper to collect all bboxes for a page
+        def collect_bboxes_for_page(bboxes: list[SemanticBbox], target_page: int) -> list[SemanticBbox]:
+            result = []
+            for bbox in bboxes:
+                if bbox.page == target_page:
+                    result.append(bbox)
+                if bbox.children:
+                    result.extend(collect_bboxes_for_page(bbox.children, target_page))
+            return result
 
-            # Process each page
-            for page_idx in range(len(pdf.pages)):
-                page_bboxes = collect_bboxes_for_page(semantic_bboxes, page_idx)
+        # Process each page
+        for page_idx in range(len(pdf.pages)):
+            page_bboxes = collect_bboxes_for_page(semantic_bboxes, page_idx)
 
-                if page_bboxes and page_idx < len(_state.page_words):
-                    mcid_map = inject_mcids_by_bbox(
-                        pdf, page_idx, page_bboxes, _state.page_words[page_idx].words
-                    )
-                    total_mcids += len(mcid_map)
+            if page_bboxes and page_idx < len(_state.page_words):
+                mcid_map = inject_mcids_by_bbox(
+                    pdf, page_idx, page_bboxes, _state.page_words[page_idx].words
+                )
+                total_mcids += len(mcid_map)
 
-            # Build structure tree
-            build_structure_tree_from_bboxes(pdf, semantic_bboxes, title, author, lang)
+        # Build structure tree
+        build_structure_tree_from_bboxes(pdf, semantic_bboxes, title, author, lang)
 
-            # Save
-            pdf.save(output_path)
+        # Save
+        pdf.save(output_path)
 
-        # Verify the output
-        verification = verify_accessibility(output_path)
+    # Verify the output
+    verification = verify_accessibility(output_path)
 
-        # Count roles
-        role_counts: dict[str, int] = {}
-        for elem in _state.elements.values():
-            role_counts[elem.role] = role_counts.get(elem.role, 0) + 1
+    # Count roles
+    role_counts: dict[str, int] = {}
+    for elem in _state.elements.values():
+        role_counts[elem.role] = role_counts.get(elem.role, 0) + 1
 
-        # Clear state
-        num_elements = len(_state.elements)
-        _state.clear()
+    # Clear state
+    num_elements = len(_state.elements)
+    _state.clear()
 
-        response = f"""Accessible PDF Created!
+    response = f"""Accessible PDF Created!
 
 Output: {output_path}
 
@@ -911,11 +994,4 @@ Verification:
 - Tag counts: {json.dumps(verification['tag_counts'])}
 """
 
-        return {"content": [{"type": "text", "text": response}]}
-
-    except Exception as e:
-        import traceback
-        return {
-            "content": [{"type": "text", "text": f"Error finalizing document: {e}\n{traceback.format_exc()}"}],
-            "is_error": True,
-        }
+    return {"content": [{"type": "text", "text": response}]}
