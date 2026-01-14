@@ -32,16 +32,9 @@ uv run python main.py ../samples/syllabus.pdf ../outputs/output.pdf
 uv run python -c "from accessify_core import run_all_checks; print(run_all_checks('file.pdf'))"
 ```
 
-### CRITICAL: Reinstalling Core After Changes
+### Editable Dependencies
 
-When you modify `accessify-core`, dependent packages cache the old version. **You must reinstall**:
-
-```bash
-cd accessify-agent  # or accessify-check-cli
-uv sync --reinstall-package accessify-core
-```
-
-Without this, your core changes won't be picked up!
+All dependent packages (`accessify-agent`, `accessify-check-cli`, etc.) use editable installs for `accessify-core`. This means changes to `accessify-core` are picked up immediately—no reinstall needed.
 
 ## Running Accessibility Checks
 
@@ -203,7 +196,7 @@ The `inject_mcids_into_page` function in `annotation.py` wraps content operators
 The agent uses Claude API. Use direct core library calls for testing.
 
 ### "Changes not taking effect"
-Run `uv sync --reinstall-package accessify-core` in the dependent package.
+Editable installs should pick up changes immediately. If not, try `uv sync` to refresh.
 
 ### "No MCIDs on table cells"
 Table cells (TH/TD) extracted separately don't get MCIDs automatically. 
@@ -215,7 +208,6 @@ Figures need the `Do` operator wrapped with BDC/EMC containing MCID.
 ## Testing Workflow
 
 1. Make changes to `accessify-core`
-2. Reinstall in agent: `cd accessify-agent && uv sync --reinstall-package accessify-core`
-3. Test directly: `uv run python -c "..."`  
-4. If working, run full agent: `uv run python main.py ...`
-5. Verify with checks: `cd accessify-core && uv run python -c "from accessify_core import run_all_checks..."`
+2. Test directly: `cd accessify-agent && uv run python -c "..."`  (editable install picks up changes automatically)
+3. If working, run full agent: `uv run python main.py ...`
+4. Verify with checks: `cd accessify-core && uv run python -c "from accessify_core import run_all_checks..."`

@@ -4,38 +4,7 @@ Core PDF accessibility processing library for extracting, annotating, verifying,
 
 ## Development
 
-### Updating Dependent Projects
-
-When you modify `accessify-core`, dependent projects (`accessify-agent`, `accessify-check-cli`) won't automatically pick up changes due to uv's aggressive caching. You must clear the cache and recreate virtual environments:
-
-```bash
-# Clear the uv cache for this package
-uv cache clean
-
-# In each dependent project, recreate the venv
-cd ../accessify-agent
-rm -rf .venv && uv sync
-
-cd ../accessify-check-cli
-rm -rf .venv && uv sync
-```
-
-**Why this is necessary:**
-- `uv sync` and `uv pip install -e` cache built wheels
-- Simply re-running these commands uses the cached (stale) version
-- The cache persists across venv recreations unless explicitly cleared
-
-### Verifying Changes Are Applied
-
-To confirm your changes are being used:
-
-```bash
-uv run python -c "
-import inspect
-from accessify_core.annotation import add_metadata  # or whatever function you changed
-print('expected_string' in inspect.getsource(add_metadata))
-"
-```
+Dependent packages (`accessify-agent`, `accessify-check-cli`, etc.) use editable installs, so changes to this library are picked up immediately—no reinstall needed.
 
 ### Running Tests
 

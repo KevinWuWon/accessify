@@ -19,7 +19,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "accessify-core", directory = "../accessify-core" },
+    { name = "accessify-core", editable = "../accessify-core" },
     { name = "claude-agent-sdk", specifier = ">=0.1.19" },
     { name = "pikepdf", specifier = ">=8.0.0" },
     { name = "pyright", marker = "extra == 'dev'", specifier = ">=1.1.0" },
@@ -29,7 +29,7 @@ requires-dist = [
 [[package]]
 name = "accessify-core"
 version = "0.1.0"
-source = { directory = "../accessify-core" }
+source = { editable = "../accessify-core" }
 dependencies = [
     { name = "pdfplumber" },
     { name = "pikepdf" },

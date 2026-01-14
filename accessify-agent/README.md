@@ -47,33 +47,6 @@ uv run python main.py input.pdf [output.pdf]
 
 If `output.pdf` is not specified, creates `input_accessible.pdf`.
 
-## Updating Local Dependencies
-
-If you've modified `accessify-core`, the changes won't be picked up automatically due to uv's aggressive caching. You must clear the cache and recreate the virtual environment:
-
-```bash
-# Clear the uv cache
-uv cache clean
-
-# Recreate the venv
-rm -rf .venv && uv sync
-```
-
-**Why this is necessary:**
-- `uv sync` and `uv pip install -e` cache built wheels
-- Simply re-running these commands uses the cached (stale) version
-- The cache persists across venv recreations unless explicitly cleared
-
-To verify your changes are applied:
-
-```bash
-uv run python -c "
-import inspect
-from accessify_core.annotation import some_function
-print('expected_change' in inspect.getsource(some_function))
-"
-```
-
 ## How It Works
 
 The agent follows a 5-step workflow:
