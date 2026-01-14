@@ -42,12 +42,16 @@ def extract_structure_tree(pdf: pikepdf.Pdf) -> list[dict]:
         if depth > 100:
             return {"error": "max depth exceeded"}
 
+        # Handle direct MCID (integer)
+        if isinstance(obj, int):
+            return {"type": "MCR", "mcid": obj}
+
         if not isinstance(obj, pikepdf.Dictionary):
-            if isinstance(obj, int):
-                return {"type": "MCR", "mcid": obj}
-            if isinstance(obj, pikepdf.Dictionary) and "/MCID" in obj:
-                return {"type": "MCR", "mcid": int(obj["/MCID"])}
             return None
+
+        # Handle MCR dictionary (has /MCID but no /S tag)
+        if "/MCID" in obj and "/S" not in obj:
+            return {"type": "MCR", "mcid": int(obj["/MCID"])}
 
         element: dict[str, Any] = {"depth": depth}
 
@@ -83,6 +87,30 @@ def extract_structure_tree(pdf: pikepdf.Pdf) -> list[dict]:
             else:
                 element["attributes"] = get_object_value(attrs)
 
+        # Class
+        if "/C" in obj:
+            element["class"] = get_object_value(obj["/C"])
+
+        # Revision number
+        if "/R" in obj:
+            element["revision"] = int(obj["/R"])
+
+        # Expanded form (abbreviation)
+        if "/E" in obj:
+            element["expanded"] = str(obj["/E"])
+
+        # Namespace
+        if "/NS" in obj:
+            element["namespace"] = get_object_value(obj["/NS"])
+
+        # Associated files
+        if "/AF" in obj:
+            element["associatedFiles"] = get_object_value(obj["/AF"])
+
+        # Reference to another element
+        if "/Ref" in obj:
+            element["ref"] = get_object_value(obj["/Ref"])
+
         # Page reference
         if "/Pg" in obj:
             try:
@@ -93,6 +121,14 @@ def extract_structure_tree(pdf: pikepdf.Pdf) -> list[dict]:
                         break
             except Exception:
                 pass
+
+        # Capture any other attributes not explicitly handled
+        known_keys = {"/S", "/T", "/Alt", "/ActualText", "/Lang", "/ID", "/A", "/C",
+                      "/R", "/E", "/NS", "/AF", "/Ref", "/Pg", "/K", "/P", "/Type"}
+        for key in obj.keys():
+            key_str = str(key)
+            if key_str not in known_keys:
+                element[f"_raw_{key_str.lstrip('/')}"] = get_object_value(obj[key])
 
         # Extract MCIDs from K
         kids = obj.get("/K")
@@ -182,6 +218,60 @@ def extract_structure_tree(pdf: pikepdf.Pdf) -> list[dict]:
             pass
 
     return elements
+
+
+def extract_struct_tree_root_metadata(pdf: pikepdf.Pdf) -> dict:
+    """Extract metadata from StructTreeRoot (RoleMap, ClassMap, etc.)."""
+    struct_tree_root = pdf.Root.get("/StructTreeRoot")
+    if not struct_tree_root:
+        return {}
+
+    metadata: dict[str, Any] = {}
+
+    # RoleMap - custom tag to standard tag mappings
+    role_map = struct_tree_root.get("/RoleMap")
+    if role_map:
+        metadata["roleMap"] = get_object_value(role_map)
+
+    # ClassMap - class definitions
+    class_map = struct_tree_root.get("/ClassMap")
+    if class_map:
+        metadata["classMap"] = get_object_value(class_map)
+
+    # ParentTree - maps structure parent indices to structure elements
+    parent_tree = struct_tree_root.get("/ParentTree")
+    if parent_tree:
+        # Just count entries, don't dump the whole tree
+        nums = parent_tree.get("/Nums")
+        if nums and isinstance(nums, pikepdf.Array):
+            metadata["parentTreeEntries"] = len(nums) // 2
+        else:
+            metadata["parentTreeEntries"] = "present"
+
+    # IDTree - maps element IDs to structure elements
+    id_tree = struct_tree_root.get("/IDTree")
+    if id_tree:
+        metadata["idTree"] = "present"
+
+    # Namespaces
+    namespaces = struct_tree_root.get("/Namespaces")
+    if namespaces:
+        metadata["namespaces"] = get_object_value(namespaces)
+
+    # Pronunciation lexicons
+    pronunciation_lexicon = struct_tree_root.get("/PronunciationLexicon")
+    if pronunciation_lexicon:
+        metadata["pronunciationLexicon"] = get_object_value(pronunciation_lexicon)
+
+    # Capture any other keys
+    known_keys = {"/Type", "/K", "/RoleMap", "/ClassMap", "/ParentTree", "/IDTree",
+                  "/Namespaces", "/PronunciationLexicon", "/ParentTreeNextKey"}
+    for key in struct_tree_root.keys():
+        key_str = str(key)
+        if key_str not in known_keys:
+            metadata[f"_raw_{key_str.lstrip('/')}"] = get_object_value(struct_tree_root[key])
+
+    return metadata
 
 
 def extract_bookmarks(pdf: pikepdf.Pdf) -> list[dict]:

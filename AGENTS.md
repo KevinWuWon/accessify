@@ -8,7 +8,7 @@ This is a monorepo with multiple Python packages:
 accessify/
 ├── accessify-core/       # Core library (extraction, annotation, verification, checks)
 ├── accessify-agent/      # Claude Agent SDK app for PDF conversion
-├── accessify-check-cli/  # Claude Agent SDK app for accessibility checking
+├── check-cli/  # Claude Agent SDK app for accessibility checking
 ├── accessify-server/     # Web server (if applicable)
 ├── accessify-web/        # Frontend (if applicable)
 ├── samples/              # Input PDFs for testing. foo.pdf is an input; foo_accessible.pdf is a ground truth accessible version of it.
@@ -23,10 +23,14 @@ All packages use **uv** for dependency management.
 
 ### Running Commands
 
+Run CLI tools directly from the repo root:
+
 ```bash
-# Run any Python command in a package
-cd accessify-agent
-uv run python main.py ../samples/syllabus.pdf ../outputs/output.pdf
+# Convert a PDF to accessible PDF
+uv run accessify samples/syllabus.pdf outputs/syllabus_out.pdf
+
+# Generate accessibility report
+uv run check outputs/syllabus_out.pdf > report.md
 
 # Run ad-hoc Python with the package's dependencies
 uv run python -c "from accessify_core import run_all_checks; print(run_all_checks('file.pdf'))"
@@ -34,7 +38,7 @@ uv run python -c "from accessify_core import run_all_checks; print(run_all_check
 
 ### Editable Dependencies
 
-All dependent packages (`accessify-agent`, `accessify-check-cli`, etc.) use editable installs for `accessify-core`. This means changes to `accessify-core` are picked up immediately—no reinstall needed.
+All dependent packages (`accessify-agent`, `check-cli`, etc.) use editable installs for `accessify-core`. This means changes to `accessify-core` are picked up immediately—no reinstall needed.
 
 ## Running Accessibility Checks
 
@@ -171,15 +175,22 @@ link_annot["/Contents"] = String(link_text)
 ### Generate Accessible PDF
 
 ```bash
-cd accessify-agent
-uv run python main.py ../samples/syllabus.pdf ../outputs/syllabus_out.pdf
+uv run accessify samples/syllabus.pdf outputs/syllabus_out.pdf
+
+# With a reference PDF for correct link URLs
+uv run accessify samples/syllabus.pdf outputs/out.pdf --reference samples/syllabus_accessible.pdf
+
+# Vision-first mode (bbox-based approach)
+uv run accessify samples/syllabus.pdf outputs/out.pdf --vision-first
 ```
 
 ### Generate Accessibility Report
 
 ```bash
-cd accessify-check-cli
-uv run python main.py ../outputs/syllabus_out.pdf > report.md
+uv run check outputs/syllabus_out.pdf > report.md
+
+# Compare against original to detect fabricated links
+uv run check outputs/out.pdf --original samples/syllabus.pdf > report.md
 ```
 
 ## Content Stream Operations
@@ -208,6 +219,6 @@ Figures need the `Do` operator wrapped with BDC/EMC containing MCID.
 ## Testing Workflow
 
 1. Make changes to `accessify-core`
-2. Test directly: `cd accessify-agent && uv run python -c "..."`  (editable install picks up changes automatically)
-3. If working, run full agent: `uv run python main.py ...`
-4. Verify with checks: `cd accessify-core && uv run python -c "from accessify_core import run_all_checks..."`
+2. Test directly: `uv run python -c "..."`  (editable install picks up changes automatically)
+3. If working, run full agent: `uv run accessify samples/input.pdf outputs/output.pdf`
+4. Verify with checks: `uv run check outputs/output.pdf`

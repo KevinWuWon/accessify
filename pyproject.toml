@@ -1,0 +1,15 @@
+[project]
+name = "accessify-workspace"
+version = "0.1.0"
+description = "Workspace for running accessify CLI tools from repo root"
+requires-python = ">=3.11"
+dependencies = [
+    "accessify-agent",
+    "accessify-check-cli",
+    "accessify-viz-cli",
+]
+
+[tool.uv.sources]
+accessify-agent = { path = "accessify-agent", editable = true }
+accessify-check-cli = { path = "accessify-check-cli", editable = true }
+accessify-viz-cli = { path = "accessify-viz-cli", editable = true }

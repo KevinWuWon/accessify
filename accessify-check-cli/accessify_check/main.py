@@ -6,8 +6,8 @@ A Claude Agent SDK application that evaluates PDF accessibility and generates
 a detailed markdown report.
 
 Usage:
-    uv run python main.py input.pdf > report.md
-    uv run python main.py input.pdf --original original.pdf > report.md
+    uv run check input.pdf > report.md
+    uv run check input.pdf --original original.pdf > report.md
 
 When --original is provided, also checks that link URLs are preserved from
 the original file (detects fabricated links).
@@ -34,7 +34,7 @@ from claude_agent_sdk import (
 )
 from dotenv import load_dotenv
 
-from tools import (
+from .tools import (
     check_pdf_document,
     check_pdf_page_content,
     check_pdf_forms,
@@ -229,7 +229,7 @@ async def check_pdf_accessibility(input_pdf: str, original_pdf: str | None = Non
 
     # Create MCP server with our tools
     check_server = create_sdk_mcp_server(
-        name="accessify-check",
+        name="check",
         version="1.0.0",
         tools=[
             check_pdf_document,
@@ -250,20 +250,20 @@ async def check_pdf_accessibility(input_pdf: str, original_pdf: str | None = Non
     # Configure the agent
     options = ClaudeAgentOptions(
         system_prompt=SYSTEM_PROMPT,
-        mcp_servers={"accessify-check": check_server},
+        mcp_servers={"check": check_server},
         allowed_tools=[
-            "mcp__accessify-check__check_pdf_document",
-            "mcp__accessify-check__check_pdf_page_content",
-            "mcp__accessify-check__check_pdf_forms",
-            "mcp__accessify-check__check_pdf_alt_text",
-            "mcp__accessify-check__check_pdf_tables",
-            "mcp__accessify-check__check_pdf_lists",
-            "mcp__accessify-check__check_pdf_headings",
-            "mcp__accessify-check__check_pdf_reading_order",
-            "mcp__accessify-check__check_pdf_all",
-            "mcp__accessify-check__check_pdf_link_urls",
-            "mcp__accessify-check__get_table_spans",
-            "mcp__accessify-check__verify_visual_reading_order",
+            "mcp__check__check_pdf_document",
+            "mcp__check__check_pdf_page_content",
+            "mcp__check__check_pdf_forms",
+            "mcp__check__check_pdf_alt_text",
+            "mcp__check__check_pdf_tables",
+            "mcp__check__check_pdf_lists",
+            "mcp__check__check_pdf_headings",
+            "mcp__check__check_pdf_reading_order",
+            "mcp__check__check_pdf_all",
+            "mcp__check__check_pdf_link_urls",
+            "mcp__check__get_table_spans",
+            "mcp__check__verify_visual_reading_order",
             "Read",
         ],
         permission_mode="bypassPermissions",
@@ -335,7 +335,7 @@ def cli() -> None:
     """CLI entry point."""
     if len(sys.argv) < 2:
         print(__doc__, file=sys.stderr)
-        print("\nUsage: uv run python main.py input.pdf [--original original.pdf] > report.md", file=sys.stderr)
+        print("\nUsage: uv run check input.pdf [--original original.pdf] > report.md", file=sys.stderr)
         sys.exit(1)
 
     input_pdf = sys.argv[1]

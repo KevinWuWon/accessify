@@ -1,0 +1,490 @@
+============================================================
+PDF STRUCTURE TREE
+============================================================
+File: syllabus_accessible.pdf
+
+--- Document Metadata ---
+lang: "FR"
+pageCount: 1
+tagged: true
+title: "Accessible University Mock Syllabus"
+
+--- StructTreeRoot Metadata ---
+RoleMap:
+  Annotation -> Sect
+  Artifact -> Sect
+  Chart -> Sect
+  Chartsheet -> Part
+  Diagram -> Figure
+  Dialogsheet -> Part
+  Endnote -> Note
+  Footer -> Sect
+  Footnote -> Note
+  Header -> Sect
+  InlineShape -> Sect
+  Macrosheet -> Part
+  Slide -> Part
+  Textbox -> Sect
+  Workbook -> Document
+  Worksheet -> Part
+ClassMap: (none)
+ParentTree: 2 entries
+IDTree: (none)
+
+--- Structure Tree ---
+└── Document
+    │
+    ├── Figure
+    │   │   page: 1
+    │   │   mcids: [81]
+    │   │   alt: "Accessible University"
+    │   │
+    │   └── [MCR] mcid=81
+    ├── H1
+    │   │   page: 1
+    │   │   mcids: [1]
+    │   │
+    │   └── [MCR] mcid=1
+    ├── H2
+    │   │   page: 1
+    │   │   mcids: [2]
+    │   │
+    │   └── [MCR] mcid=2
+    ├── P
+    │   │   page: 1
+    │   │   mcids: [82, 84]
+    │   │
+    │   ├── [MCR] mcid=82
+    │   ├── Link
+    │   │   │   page: 1
+    │   │   │   mcids: [83]
+    │   │   │
+    │   │   ├── ?
+    │   │   │   │   page: 1
+    │   │   │   │   Obj: {
+    │   │   │   │       "A": {
+    │   │   │   │         "S": "URI",
+    │   │   │   │         "Type": "Action",
+    │   │   │   │         "URI": "https://www.washington.edu/accesscomputing/AU/after.html"
+    │   │   │   │       },
+    │   │   │   │       "BS": {
+    │   │   │   │         "W": 0
+    │   │   │   │       },
+    │   │   │   │       "Contents": "Introduction to Physics, Second Edi... (8 keys)
+    │   │   └── [MCR] mcid=83
+    │   └── [MCR] mcid=84
+    ├── H2
+    │   │   page: 1
+    │   │   mcids: [6]
+    │   │
+    │   └── [MCR] mcid=6
+    ├── L
+    │   │   page: 1
+    │   │   attributes: {
+    │   │       "ListNumbering": "Disc",
+    │   │       "O": "List"
+    │   │     }
+    │   │
+    │   ├── LI
+    │   │   │   page: 1
+    │   │   │
+    │   │   └── LBody
+    │   │       │   page: 1
+    │   │       │   mcids: [7]
+    │   │       │
+    │   │       └── [MCR] mcid=7
+    │   ├── LI
+    │   │   │   page: 1
+    │   │   │
+    │   │   └── LBody
+    │   │       │   page: 1
+    │   │       │   mcids: [8]
+    │   │       │
+    │   │       └── [MCR] mcid=8
+    │   └── LI
+    │       │   page: 1
+    │       │
+    │       └── LBody
+    │           │   page: 1
+    │           │   mcids: [9]
+    │           │
+    │           └── [MCR] mcid=9
+    ├── H2
+    │   │   page: 1
+    │   │   mcids: [10]
+    │   │
+    │   └── [MCR] mcid=10
+    ├── Table
+    │   │
+    │   ├── TR
+    │   │   │   page: 1
+    │   │   │
+    │   │   ├── TH
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [85]
+    │   │   │   │   attributes: {
+    │   │   │   │       "ColSpan": 1,
+    │   │   │   │       "O": "Table",
+    │   │   │   │       "Scope": "Column"
+    │   │   │   │     }
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=85
+    │   │   ├── TH
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [86]
+    │   │   │   │   title: ""
+    │   │   │   │   attributes: {
+    │   │   │   │       "ColSpan": 1,
+    │   │   │   │       "O": "Table",
+    │   │   │   │       "Scope": "Column"
+    │   │   │   │     }
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=86
+    │   │   └── TH
+    │   │       │   page: 1
+    │   │       │   mcids: [87]
+    │   │       │   attributes: {
+    │   │       │       "ColSpan": 1,
+    │   │       │       "O": "Table",
+    │   │       │       "Scope": "Column"
+    │   │       │     }
+    │   │       │
+    │   │       └── [MCR] mcid=87
+    │   ├── TR
+    │   │   │   page: 1
+    │   │   │
+    │   │   ├── TH
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [88]
+    │   │   │   │   attributes: {
+    │   │   │   │       "O": "Table",
+    │   │   │   │       "RowSpan": 1,
+    │   │   │   │       "Scope": "Row"
+    │   │   │   │     }
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=88
+    │   │   ├── TD
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [89]
+    │   │   │   │   title: ""
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=89
+    │   │   └── TD
+    │   │       │   page: 1
+    │   │       │   mcids: [90]
+    │   │       │   title: ""
+    │   │       │
+    │   │       └── [MCR] mcid=90
+    │   ├── TR
+    │   │   │   page: 1
+    │   │   │
+    │   │   ├── TH
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [91]
+    │   │   │   │   attributes: {
+    │   │   │   │       "O": "Table",
+    │   │   │   │       "RowSpan": 1,
+    │   │   │   │       "Scope": "Row"
+    │   │   │   │     }
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=91
+    │   │   ├── TD
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [92]
+    │   │   │   │   title: ""
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=92
+    │   │   └── TD
+    │   │       │   page: 1
+    │   │       │   mcids: [93]
+    │   │       │   title: ""
+    │   │       │
+    │   │       └── [MCR] mcid=93
+    │   ├── TR
+    │   │   │   page: 1
+    │   │   │
+    │   │   ├── TH
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [94]
+    │   │   │   │   attributes: {
+    │   │   │   │       "O": "Table",
+    │   │   │   │       "RowSpan": 1,
+    │   │   │   │       "Scope": "Row"
+    │   │   │   │     }
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=94
+    │   │   ├── TD
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [103]
+    │   │   │   │   title: ""
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=103
+    │   │   └── TD
+    │   │       │   page: 1
+    │   │       │   mcids: [96]
+    │   │       │   title: ""
+    │   │       │
+    │   │       └── [MCR] mcid=96
+    │   ├── TR
+    │   │   │   page: 1
+    │   │   │
+    │   │   ├── TH
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [104]
+    │   │   │   │   attributes: {
+    │   │   │   │       "O": "Table",
+    │   │   │   │       "RowSpan": 1,
+    │   │   │   │       "Scope": "Row"
+    │   │   │   │     }
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=104
+    │   │   ├── TD
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [105]
+    │   │   │   │   title: ""
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=105
+    │   │   └── TD
+    │   │       │   page: 1
+    │   │       │   mcids: [106]
+    │   │       │   title: ""
+    │   │       │
+    │   │       └── [MCR] mcid=106
+    │   ├── TR
+    │   │   │   page: 1
+    │   │   │
+    │   │   ├── TH
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [108]
+    │   │   │   │   attributes: {
+    │   │   │   │       "O": "Table",
+    │   │   │   │       "RowSpan": 1,
+    │   │   │   │       "Scope": "Row"
+    │   │   │   │     }
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=108
+    │   │   ├── TD
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [107]
+    │   │   │   │   title: ""
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=107
+    │   │   └── TD
+    │   │       │   page: 1
+    │   │       │   mcids: [109]
+    │   │       │   title: ""
+    │   │       │
+    │   │       └── [MCR] mcid=109
+    │   ├── TR
+    │   │   │   page: 1
+    │   │   │
+    │   │   ├── TH
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [110]
+    │   │   │   │   title: ""
+    │   │   │   │   attributes: {
+    │   │   │   │       "O": "Table",
+    │   │   │   │       "RowSpan": 1,
+    │   │   │   │       "Scope": "Row"
+    │   │   │   │     }
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=110
+    │   │   ├── TD
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [111]
+    │   │   │   │   title: ""
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=111
+    │   │   └── TD
+    │   │       │   page: 1
+    │   │       │   mcids: [112]
+    │   │       │   title: ""
+    │   │       │
+    │   │       └── [MCR] mcid=112
+    │   └── TR
+    │       │   page: 1
+    │       │
+    │       ├── TH
+    │       │   │   page: 1
+    │       │   │   mcids: [113]
+    │       │   │   attributes: {
+    │       │   │       "O": "Table",
+    │       │   │       "RowSpan": 1,
+    │       │   │       "Scope": "Row"
+    │       │   │     }
+    │       │   │
+    │       │   └── [MCR] mcid=113
+    │       ├── TD
+    │       │   │   page: 1
+    │       │   │   mcids: [114]
+    │       │   │   title: ""
+    │       │   │
+    │       │   └── [MCR] mcid=114
+    │       └── TD
+    │           │   page: 1
+    │           │   mcids: [115]
+    │           │   title: ""
+    │           │
+    │           └── [MCR] mcid=115
+    ├── H2
+    │   │   page: 1
+    │   │   mcids: [59]
+    │   │
+    │   └── [MCR] mcid=59
+    ├── P
+    │   │   page: 1
+    │   │   mcids: [60]
+    │   │
+    │   └── [MCR] mcid=60
+    ├── Table
+    │   │
+    │   ├── TR
+    │   │   │   page: 1
+    │   │   │
+    │   │   ├── TH
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [116]
+    │   │   │   │   attributes: {
+    │   │   │   │       "ColSpan": 1,
+    │   │   │   │       "O": "Table",
+    │   │   │   │       "RowSpan": 2,
+    │   │   │   │       "Scope": "Column"
+    │   │   │   │     }
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=116
+    │   │   ├── TH
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [117]
+    │   │   │   │   attributes: {
+    │   │   │   │       "ColSpan": 3,
+    │   │   │   │       "O": "Table",
+    │   │   │   │       "Scope": "Column"
+    │   │   │   │     }
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=117
+    │   │   └── TH
+    │   │       │   page: 1
+    │   │       │   mcids: [118]
+    │   │       │   attributes: {
+    │   │       │       "ColSpan": 3,
+    │   │       │       "O": "Table",
+    │   │       │       "Scope": "Column"
+    │   │       │     }
+    │   │       │
+    │   │       └── [MCR] mcid=118
+    │   ├── TR
+    │   │   │   page: 1
+    │   │   │
+    │   │   ├── TH
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [119]
+    │   │   │   │   attributes: {
+    │   │   │   │       "ColSpan": 1,
+    │   │   │   │       "O": "Table",
+    │   │   │   │       "Scope": "Column"
+    │   │   │   │     }
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=119
+    │   │   ├── TH
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [120]
+    │   │   │   │   attributes: {
+    │   │   │   │       "ColSpan": 1,
+    │   │   │   │       "O": "Table",
+    │   │   │   │       "Scope": "Column"
+    │   │   │   │     }
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=120
+    │   │   ├── TH
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [121]
+    │   │   │   │   attributes: {
+    │   │   │   │       "ColSpan": 1,
+    │   │   │   │       "O": "Table",
+    │   │   │   │       "Scope": "Column"
+    │   │   │   │     }
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=121
+    │   │   ├── TH
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [122]
+    │   │   │   │   attributes: {
+    │   │   │   │       "ColSpan": 1,
+    │   │   │   │       "O": "Table",
+    │   │   │   │       "Scope": "Column"
+    │   │   │   │     }
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=122
+    │   │   ├── TH
+    │   │   │   │   page: 1
+    │   │   │   │   mcids: [123]
+    │   │   │   │   attributes: {
+    │   │   │   │       "ColSpan": 1,
+    │   │   │   │       "O": "Table",
+    │   │   │   │       "Scope": "Column"
+    │   │   │   │     }
+    │   │   │   │
+    │   │   │   └── [MCR] mcid=123
+    │   │   └── TH
+    │   │       │   page: 1
+    │   │       │   mcids: [124]
+    │   │       │   attributes: {
+    │   │       │       "ColSpan": 1,
+    │   │       │       "O": "Table",
+    │   │       │       "Scope": "Column"
+    │   │       │     }
+    │   │       │
+    │   │       └── [MCR] mcid=124
+    │   └── TR
+    │       │   page: 1
+    │       │
+    │       ├── TD
+    │       │   │   page: 1
+    │       │   │   mcids: [125]
+    │       │   │   title: ""
+    │       │   │
+    │       │   └── [MCR] mcid=125
+    │       ├── TD
+    │       │   │   page: 1
+    │       │   │   mcids: [126]
+    │       │   │   title: ""
+    │       │   │
+    │       │   └── [MCR] mcid=126
+    │       ├── TD
+    │       │   │   page: 1
+    │       │   │   mcids: [127]
+    │       │   │   title: ""
+    │       │   │
+    │       │   └── [MCR] mcid=127
+    │       ├── TD
+    │       │   │   page: 1
+    │       │   │   mcids: [128]
+    │       │   │   title: ""
+    │       │   │
+    │       │   └── [MCR] mcid=128
+    │       ├── TD
+    │       │   │   page: 1
+    │       │   │   mcids: [129]
+    │       │   │   title: ""
+    │       │   │
+    │       │   └── [MCR] mcid=129
+    │       ├── TD
+    │       │   │   page: 1
+    │       │   │   mcids: [130]
+    │       │   │   title: ""
+    │       │   │
+    │       │   └── [MCR] mcid=130
+    │       └── TD
+    │           │   page: 1
+    │           │   mcids: [131]
+    │           │   title: ""
+    │           │
+    │           └── [MCR] mcid=131
+    └── P
+        │   page: 1
+        │   mcids: [80]
+        │   lang: "FR"
+        │
+        └── [MCR] mcid=80
+
+============================================================

@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "accessify-check-cli"
 version = "0.1.0"
@@ -18,7 +22,7 @@ accessify-core = { path = "../accessify-core", editable = true }
 dev = ["pyright>=1.1.0"]
 
 [project.scripts]
-accessify-check = "main:cli"
+check = "accessify_check.main:cli"
 
 [tool.pyright]
 pythonVersion = "3.10"

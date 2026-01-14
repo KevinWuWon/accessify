@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "accessify-agent"
 version = "0.1.0"
@@ -19,7 +23,7 @@ pdfplumber = { path = "../pdfplumber", editable = true }
 dev = ["pyright>=1.1.0"]
 
 [project.scripts]
-accessify = "main:cli"
+accessify = "accessify_agent.main:cli"
 
 [tool.pyright]
 pythonVersion = "3.10"

@@ -7,8 +7,8 @@ accessible PDFs with proper structure tree linking, semantic annotations,
 and metadata.
 
 Usage:
-    uv run python main.py input.pdf [output.pdf]
-    uv run python main.py input.pdf output.pdf --reference reference_accessible.pdf
+    uv run accessify input.pdf [output.pdf]
+    uv run accessify input.pdf output.pdf --reference reference_accessible.pdf
 
 If output.pdf is not specified, creates input_accessible.pdf.
 Use --reference to provide a ground truth accessible PDF for extracting correct link URLs.
@@ -33,7 +33,7 @@ from claude_agent_sdk import (
 )
 from dotenv import load_dotenv
 
-from tools import apply_annotations, apply_annotations_by_bbox, extract_elements, extract_reference_links, verify_accessibility_tool, get_table_spans_tool, verify_reading_order_tool
+from .tools import apply_annotations, apply_annotations_by_bbox, extract_elements, extract_reference_links, verify_accessibility_tool, get_table_spans_tool, verify_reading_order_tool
 
 # Load environment variables
 load_dotenv()
@@ -509,7 +509,7 @@ def cli() -> None:
     """CLI entry point."""
     if len(sys.argv) < 2:
         print(__doc__)
-        print("\nUsage: uv run python main.py input.pdf [output.pdf] [--reference reference.pdf] [--vision-first]")
+        print("\nUsage: uv run accessify input.pdf [output.pdf] [--reference reference.pdf] [--vision-first]")
         sys.exit(1)
 
     input_pdf = sys.argv[1]
