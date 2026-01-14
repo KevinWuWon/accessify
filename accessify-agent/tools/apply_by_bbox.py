@@ -62,20 +62,20 @@ def build_structure_tree_from_bboxes(
     })
     doc_elem_ref = pdf.make_indirect(doc_elem)
 
-    def create_struct_elem(bbox: SemanticBbox, parent_ref: Any, page_idx: int = 0) -> Any:
-        """Create a structure element for a bbox."""
+    def create_struct_elem(bbox: SemanticBbox, parent_ref: Any) -> Any:
+        """Create a structure element for a bbox, using bbox.page for /Pg."""
         struct_elem = Dictionary({
             "/Type": Name("/StructElem"),
             "/S": Name(f"/{bbox.role}"),
             "/P": parent_ref,
-            "/Pg": pdf.pages[page_idx].obj,
+            "/Pg": pdf.pages[bbox.page].obj,
         })
 
         # Add MCID reference if assigned
         if bbox.mcid is not None:
             struct_elem["/K"] = Dictionary({
                 "/Type": Name("/MCR"),
-                "/Pg": pdf.pages[page_idx].obj,
+                "/Pg": pdf.pages[bbox.page].obj,
                 "/MCID": bbox.mcid,
             })
 
@@ -143,7 +143,12 @@ def build_structure_tree_from_bboxes(
                         tr_refs.append(tr_ref)
 
                 if tr_refs:
-                    struct_ref["/K"] = Array(tr_refs)
+                    existing_k = struct_ref.get("/K")
+                    if existing_k:
+                        # Merge existing MCR with TR children
+                        struct_ref["/K"] = Array([existing_k] + tr_refs)
+                    else:
+                        struct_ref["/K"] = Array(tr_refs)
 
             # Special handling for lists
             elif bbox.role == "L":
@@ -157,7 +162,7 @@ def build_structure_tree_from_bboxes(
                             "/S": Name("/LBody"),
                             "/P": li_ref,
                             "/K": li_ref["/K"],
-                            "/Pg": pdf.pages[0].obj,
+                            "/Pg": pdf.pages[child.page].obj,
                         })
                         lbody_ref = pdf.make_indirect(lbody)
                         li_ref["/K"] = lbody_ref
@@ -201,14 +206,22 @@ def build_structure_tree_from_bboxes(
         return result
 
     all_with_mcids = collect_all_bboxes(all_bboxes)
-    all_with_mcids.sort(key=lambda b: b.mcid or 0)
 
-    # Build parent tree (simplified - single page)
+    # Group bboxes by page for parent tree
+    bboxes_by_page: dict[int, list[SemanticBbox]] = {}
+    for bbox in all_with_mcids:
+        if bbox.page not in bboxes_by_page:
+            bboxes_by_page[bbox.page] = []
+        bboxes_by_page[bbox.page].append(bbox)
+
+    # Build parent tree with entries for each page
     parent_tree_nums = Array([])
-    # For now, just use doc_elem_ref for all entries (simplified)
-    page_struct_refs = Array([doc_elem_ref] * len(all_with_mcids))
-    parent_tree_nums.append(0)
-    parent_tree_nums.append(page_struct_refs)
+    for page_idx in sorted(bboxes_by_page.keys()):
+        page_bboxes = sorted(bboxes_by_page[page_idx], key=lambda b: b.mcid or 0)
+        # For now, just use doc_elem_ref for all entries (simplified)
+        page_struct_refs = Array([doc_elem_ref] * len(page_bboxes))
+        parent_tree_nums.append(page_idx)
+        parent_tree_nums.append(page_struct_refs)
 
     parent_tree = Dictionary({"/Nums": parent_tree_nums})
 
@@ -248,9 +261,16 @@ def parse_semantic_bboxes(bboxes_json: list[dict]) -> list[SemanticBbox]:
     result = []
 
     for item in bboxes_json:
+        # Get page index from JSON (default to 0 for backwards compatibility)
+        page_idx = item.get("page", 0)
+
         children = None
         if "children" in item:
             children = parse_semantic_bboxes(item["children"])
+            # Inherit page from parent for children that don't specify their own
+            for child in children:
+                if child.page == 0 and "page" not in item.get("children", [{}])[0]:
+                    child.page = page_idx
         elif "rows" in item:
             # Table with row-based format
             children = []
@@ -265,6 +285,7 @@ def parse_semantic_bboxes(bboxes_json: list[dict]) -> list[SemanticBbox]:
                         scope=cell.get("scope"),
                         colspan=cell.get("colspan", 1),
                         rowspan=cell.get("rowspan", 1),
+                        page=page_idx,  # Inherit page from parent table
                     )
                     children.append(cell_bbox)
 
@@ -275,6 +296,7 @@ def parse_semantic_bboxes(bboxes_json: list[dict]) -> list[SemanticBbox]:
             children=children,
             alt=item.get("alt"),
             uri=item.get("uri"),
+            page=page_idx,
         )
         result.append(bbox)
 
@@ -341,10 +363,19 @@ async def apply_annotations_by_bbox(args: dict[str, Any]) -> dict[str, Any]:
         with Pdf.open(pdf_path) as pdf:
             total_mcids = 0
 
+            # Helper to collect all bboxes including nested children
+            def collect_bboxes_for_page(bboxes: list[SemanticBbox], target_page: int) -> list[SemanticBbox]:
+                """Collect bboxes for a specific page (including nested children)."""
+                result = []
+                for bbox in bboxes:
+                    if bbox.page == target_page:
+                        result.append(bbox)
+                return result
+
             # Process each page
             for page_idx, page_words in enumerate(pages):
-                # Filter bboxes for this page (simplified: assume single page for now)
-                page_bboxes = semantic_bboxes if page_idx == 0 else []
+                # Filter bboxes for this page
+                page_bboxes = collect_bboxes_for_page(semantic_bboxes, page_idx)
 
                 if page_bboxes:
                     mcid_map = inject_mcids_by_bbox(

@@ -553,6 +553,8 @@ class SemanticBbox:
     alt: Optional[str] = None
     # For links
     uri: Optional[str] = None
+    # Page index (0-based) - default 0 for backwards compatibility
+    page: int = 0
     # Assigned during processing
     mcid: Optional[int] = None
 
@@ -607,9 +609,20 @@ def inject_mcids_by_bbox(
     tagged_text_indices: set = set()
     tagged_do_indices: set = set()
 
+    # Container roles that should NOT get MCIDs - only their children get MCIDs
+    container_roles = {"Table", "L", "TR"}
+
     def process_bbox(bbox_elem: SemanticBbox, idx_prefix: str = "") -> None:
         """Process a semantic bbox and its children recursively."""
         nonlocal current_mcid
+
+        # Skip MCID assignment for container roles - they don't get marked content
+        # Only process their children recursively
+        if bbox_elem.role in container_roles:
+            if bbox_elem.children:
+                for child in bbox_elem.children:
+                    process_bbox(child, idx_prefix)
+            return
 
         elem_id = f"{idx_prefix}bbox_{current_mcid}"
 
