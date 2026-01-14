@@ -8,6 +8,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "accessify-core" },
     { name = "claude-agent-sdk" },
+    { name = "pdfplumber" },
     { name = "python-dotenv" },
 ]
 
@@ -18,8 +19,9 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "accessify-core", directory = "../accessify-core" },
+    { name = "accessify-core", editable = "../accessify-core" },
     { name = "claude-agent-sdk", specifier = ">=0.1.19" },
+    { name = "pdfplumber", editable = "../pdfplumber" },
     { name = "pyright", marker = "extra == 'dev'", specifier = ">=1.1.0" },
     { name = "python-dotenv", specifier = ">=1.0.0" },
 ]
@@ -27,7 +29,7 @@ requires-dist = [
 [[package]]
 name = "accessify-core"
 version = "0.1.0"
-source = { directory = "../accessify-core" }
+source = { editable = "../accessify-core" }
 dependencies = [
     { name = "pdfplumber" },
     { name = "pikepdf" },
@@ -646,15 +648,18 @@ wheels = [
 [[package]]
 name = "pdfplumber"
 version = "0.11.9"
-source = { registry = "https://pypi.org/simple" }
+source = { editable = "../pdfplumber" }
 dependencies = [
     { name = "pdfminer-six" },
     { name = "pillow" },
     { name = "pypdfium2" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/38/37/9ca3519e92a8434eb93be570b131476cc0a4e840bb39c62ddb7813a39d53/pdfplumber-0.11.9.tar.gz", hash = "sha256:481224b678b2bbdbf376e2c39bf914144eef7c3d301b4a28eebf0f7f6109d6dc", size = 102768 }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/8b/c8/cdbc975f5b634e249cfa6597e37c50f3078412474f21c015e508bfbfe3c3/pdfplumber-0.11.9-py3-none-any.whl", hash = "sha256:33ec5580959ba524e9100138746e090879504c42955df1b8a997604dd326c443", size = 60045 },
+
+[package.metadata]
+requires-dist = [
+    { name = "pdfminer-six", specifier = "==20251230" },
+    { name = "pillow", specifier = ">=9.1" },
+    { name = "pypdfium2", specifier = ">=4.18.0" },
 ]
 
 [[package]]

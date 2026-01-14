@@ -32,6 +32,8 @@ class TextElement:
     row: Optional[int] = None
     col: Optional[int] = None
     is_header: bool = False
+    # Content stream position for MCID injection
+    content_stream_index: Optional[int] = None
 
 
 @dataclass
@@ -241,10 +243,10 @@ def extract_text_elements(pdf_path: str) -> List[PageElements]:
                         return True
                 return False
 
-            # Extract words with font information
+            # Extract words with font information and content stream index
             words = page.extract_words(
                 keep_blank_chars=False,
-                extra_attrs=['fontname', 'size']
+                extra_attrs=['fontname', 'size', 'content_stream_index']
             )
 
             # Filter out words inside tables (they'll be handled separately)
@@ -272,6 +274,7 @@ def extract_text_elements(pdf_path: str) -> List[PageElements]:
                     current_block = None
 
                     for word in line_words:
+                        word_index = word.get('content_stream_index')
                         if current_block is None:
                             current_block = {
                                 'words': [word],
@@ -279,6 +282,7 @@ def extract_text_elements(pdf_path: str) -> List[PageElements]:
                                 'x1': word['x1'],
                                 'top': word['top'],
                                 'bottom': word['bottom'],
+                                'content_stream_index': word_index,
                             }
                         else:
                             gap = word['x0'] - current_block['x1']
@@ -292,12 +296,21 @@ def extract_text_elements(pdf_path: str) -> List[PageElements]:
                                     'x1': word['x1'],
                                     'top': word['top'],
                                     'bottom': word['bottom'],
+                                    'content_stream_index': word_index,
                                 }
                             else:
                                 current_block['words'].append(word)
                                 current_block['x1'] = max(current_block['x1'], word['x1'])
                                 current_block['top'] = min(current_block['top'], word['top'])
                                 current_block['bottom'] = max(current_block['bottom'], word['bottom'])
+                                # Track min content_stream_index across all words in block
+                                if word_index is not None:
+                                    if current_block['content_stream_index'] is None:
+                                        current_block['content_stream_index'] = word_index
+                                    else:
+                                        current_block['content_stream_index'] = min(
+                                            current_block['content_stream_index'], word_index
+                                        )
 
                     if current_block:
                         blocks.append(current_block)
@@ -328,7 +341,8 @@ def extract_text_elements(pdf_path: str) -> List[PageElements]:
                             font_size=font_size,
                             font_name=font_name if font_name else None,
                             is_bold=is_bold,
-                            line_num=line_num
+                            line_num=line_num,
+                            content_stream_index=block.get('content_stream_index')
                         )
 
                         if element.text:

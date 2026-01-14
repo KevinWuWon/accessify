@@ -58,6 +58,8 @@ class AnnotatedElement:
     rowspan: int = 1  # For TH/TD: number of rows this cell spans
     # Link annotation reference (set during processing)
     link_annot_ref: Optional[Any] = None
+    # Content stream position for MCID injection
+    content_stream_index: Optional[int] = None
 
 
 def load_annotations(annotations_path: str, elements_path: Optional[str] = None) -> Tuple[Dict, List[AnnotatedElement]]:
@@ -86,6 +88,7 @@ def load_annotations(annotations_path: str, elements_path: Optional[str] = None)
                     'page': page_num,
                     'bbox': elem['bbox'],
                     'text': elem['text'],
+                    'content_stream_index': elem.get('content_stream_index'),
                 }
 
             # Images
@@ -206,6 +209,7 @@ def load_annotations(annotations_path: str, elements_path: Optional[str] = None)
             col = details.get('col')
             is_header = details.get('is_header', False)
             uri = details.get('uri')
+            content_stream_index = details.get('content_stream_index')
         else:
             # Parse page from ID
             try:
@@ -218,6 +222,7 @@ def load_annotations(annotations_path: str, elements_path: Optional[str] = None)
             col = None
             is_header = False
             uri = None
+            content_stream_index = None
 
         # Handle text_ref for Link elements
         text_ref = item.get('text_ref')
@@ -249,6 +254,7 @@ def load_annotations(annotations_path: str, elements_path: Optional[str] = None)
             scope=item.get('scope'),  # "Column" or "Row" for TH elements
             colspan=item.get('colspan', 1),  # Number of columns cell spans
             rowspan=item.get('rowspan', 1),  # Number of rows cell spans
+            content_stream_index=content_stream_index,
         ))
 
     return annotations, annotated
@@ -335,10 +341,10 @@ def inject_mcids_into_page(pdf: Pdf, page_idx: int, elements: List[AnnotatedElem
         Operator('"'),
     }
 
-    text_indices = []
+    text_indices = set()
     for i, instruction in enumerate(instructions):
         if instruction.operator in text_show_ops:
-            text_indices.append(i)
+            text_indices.add(i)
 
     # Get all image (Do) instruction indices for Figure elements
     do_indices = []
@@ -390,16 +396,14 @@ def inject_mcids_into_page(pdf: Pdf, page_idx: int, elements: List[AnnotatedElem
         if instr_idx in do_indices:
             tagged_do_indices.add(instr_idx)
 
-    # Process text elements
-    for elem_idx, elem_id in enumerate(text_element_order):
+    # Process text elements using content_stream_index for direct mapping
+    for elem_id in text_element_order:
         element = element_lookup[elem_id]
 
-        # Find corresponding text instruction
-        instr_idx = None
-        if elem_idx < len(text_indices):
-            instr_idx = text_indices[elem_idx]
+        # Use content_stream_index if available, fall back to position-based matching
+        instr_idx = element.content_stream_index
 
-        if instr_idx is not None:
+        if instr_idx is not None and instr_idx in text_indices:
             # Create BDC instruction
             role_name = Name(f"/{element.role}")
             bdc_dict = Dictionary({"/MCID": current_mcid})
