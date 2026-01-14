@@ -14,6 +14,7 @@ accessify/
 ├── samples/              # Input PDFs for testing. foo.pdf is an input; foo_accessible.pdf is a ground truth accessible version of it.
 ├── outputs/              # Generated accessible PDFs and reports. Should be numbered in ascending order.
 ├── scripts/              # Helper scripts to do analysis
+├── pdfplumber/           # A git repo that holds a dependency we customise for our needs
 ```
 
 ## Package Management
