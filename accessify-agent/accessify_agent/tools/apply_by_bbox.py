@@ -370,6 +370,9 @@ async def apply_annotations_by_bbox(args: dict[str, Any]) -> dict[str, Any]:
                 for bbox in bboxes:
                     if bbox.page == target_page:
                         result.append(bbox)
+                    # Recursively collect from children regardless of parent's page
+                    if bbox.children:
+                        result.extend(collect_bboxes_for_page(bbox.children, target_page))
                 return result
 
             # Process each page
