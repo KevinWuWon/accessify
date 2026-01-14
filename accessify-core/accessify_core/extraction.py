@@ -47,6 +47,28 @@ class TableInfo:
 
 
 @dataclass
+class Word:
+    """A single word extracted from a PDF (for vision-first workflow)."""
+    text: str
+    bbox: List[float]  # [x0, y0, x1, y1] from top-left
+    content_stream_index: Optional[int] = None
+    font_name: Optional[str] = None
+    font_size: Optional[float] = None
+
+
+@dataclass
+class PageWords:
+    """Flat list of words on a page (for vision-first workflow)."""
+    page: int
+    width: float
+    height: float
+    words: List[Word]
+    images: List[Dict]
+    links: List[Dict]
+    tables: List[TableInfo]
+
+
+@dataclass
 class PageElements:
     """All elements on a page."""
     page: int
@@ -368,6 +390,66 @@ def extract_text_elements(pdf_path: str) -> List[PageElements]:
                 images=images,
                 links=links,
                 tables=tables,
+            ))
+
+    return all_pages
+
+
+def extract_words_flat(pdf_path: str) -> List[PageWords]:
+    """
+    Extract flat list of words from each page (for vision-first workflow).
+
+    Unlike extract_text_elements(), this does NOT group words into blocks.
+    The AI will define semantic groupings via bboxes instead.
+
+    Returns: List of PageWords, one per page, with flat word lists.
+    """
+    all_pages = []
+
+    # Get additional element types (unchanged from old flow)
+    images_by_page = extract_images(pdf_path)
+    links_by_page = extract_links(pdf_path)
+    tables_by_page = extract_tables_with_cells(pdf_path)
+
+    with pdfplumber.open(pdf_path) as pdf:
+        for page_num, page in enumerate(pdf.pages):
+            page_width = float(page.width)
+            page_height = float(page.height)
+
+            # Extract words with content_stream_index - NO GROUPING
+            raw_words = page.extract_words(
+                keep_blank_chars=False,
+                extra_attrs=['fontname', 'size', 'content_stream_index']
+            )
+
+            # Convert to Word dataclass
+            words = []
+            for w in raw_words:
+                font_size = w.get('size')
+                if font_size:
+                    font_size = round(float(font_size), 1)
+
+                words.append(Word(
+                    text=w['text'],
+                    bbox=[
+                        round(w['x0'], 1),
+                        round(w['top'], 1),
+                        round(w['x1'], 1),
+                        round(w['bottom'], 1)
+                    ],
+                    content_stream_index=w.get('content_stream_index'),
+                    font_name=w.get('fontname'),
+                    font_size=font_size,
+                ))
+
+            all_pages.append(PageWords(
+                page=page_num,
+                width=page_width,
+                height=page_height,
+                words=words,
+                images=images_by_page.get(page_num, []),
+                links=links_by_page.get(page_num, []),
+                tables=tables_by_page.get(page_num, []),
             ))
 
     return all_pages

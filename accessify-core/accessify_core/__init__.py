@@ -9,17 +9,23 @@ from .extraction import (
     TextElement,
     TableInfo,
     PageElements,
+    Word,
+    PageWords,
     extract_for_annotation,
     extract_images,
     extract_links,
     extract_tables_with_cells,
     extract_text_elements,
+    extract_words_flat,
 )
 
 from .annotation import (
     AnnotatedElement,
+    SemanticBbox,
     load_annotations,
     apply_accessibility,
+    inject_mcids_by_bbox,
+    bbox_contains,
 )
 
 from .verification import (
@@ -44,15 +50,21 @@ __all__ = [
     "TextElement",
     "TableInfo",
     "PageElements",
+    "Word",
+    "PageWords",
     "extract_for_annotation",
     "extract_images",
     "extract_links",
     "extract_tables_with_cells",
     "extract_text_elements",
+    "extract_words_flat",
     # Annotation
     "AnnotatedElement",
+    "SemanticBbox",
     "load_annotations",
     "apply_accessibility",
+    "inject_mcids_by_bbox",
+    "bbox_contains",
     # Verification
     "verify_accessibility",
     # Checks

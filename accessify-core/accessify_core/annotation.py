@@ -525,6 +525,200 @@ def inject_mcids_into_page(pdf: Pdf, page_idx: int, elements: List[AnnotatedElem
     return mcid_map
 
 
+def bbox_contains(outer: List[float], inner: List[float], tolerance: float = 2.0) -> bool:
+    """Check if outer bbox contains the center point of inner bbox."""
+    # Calculate center of inner bbox
+    inner_cx = (inner[0] + inner[2]) / 2
+    inner_cy = (inner[1] + inner[3]) / 2
+
+    # Check if center is within outer bbox (with tolerance)
+    return (outer[0] - tolerance <= inner_cx <= outer[2] + tolerance and
+            outer[1] - tolerance <= inner_cy <= outer[3] + tolerance)
+
+
+@dataclass
+class SemanticBbox:
+    """A semantic element defined by bbox (for vision-first workflow)."""
+    role: str
+    bbox: List[float]  # [x0, y0, x1, y1] from top-left
+    text: Optional[str] = None
+    children: Optional[List['SemanticBbox']] = None
+    # For table cells
+    row: Optional[int] = None
+    col: Optional[int] = None
+    scope: Optional[str] = None  # "Column" or "Row" for TH
+    colspan: int = 1
+    rowspan: int = 1
+    # For figures
+    alt: Optional[str] = None
+    # For links
+    uri: Optional[str] = None
+    # Assigned during processing
+    mcid: Optional[int] = None
+
+
+def inject_mcids_by_bbox(
+    pdf: Pdf,
+    page_idx: int,
+    semantic_bboxes: List[SemanticBbox],
+    words: List[Any],  # List of Word from extraction
+) -> Dict[str, int]:
+    """
+    Inject BDC/EMC marked content operators wrapping ALL operators in each semantic bbox.
+
+    This is the vision-first approach where AI defines semantic boundaries via bboxes,
+    and we wrap all content stream operators within each bbox.
+
+    Args:
+        pdf: The PDF object
+        page_idx: Page index (0-based)
+        semantic_bboxes: List of SemanticBbox from AI vision analysis
+        words: Flat list of Word objects from extract_words_flat()
+
+    Returns:
+        Dict mapping bbox index to MCID
+    """
+    page = pdf.pages[page_idx]
+    instructions = list(parse_content_stream(page))
+
+    # Get all text instruction indices
+    text_show_ops = {
+        Operator('Tj'),
+        Operator('TJ'),
+        Operator("'"),
+        Operator('"'),
+    }
+
+    text_indices = set()
+    for i, instruction in enumerate(instructions):
+        if instruction.operator in text_show_ops:
+            text_indices.add(i)
+
+    # Get all image (Do) instruction indices for Figure elements
+    do_indices = []
+    for i, instruction in enumerate(instructions):
+        if instruction.operator == Operator('Do'):
+            do_indices.append(i)
+
+    # Track MCIDs and insertions
+    mcid_map: Dict[str, int] = {}
+    current_mcid = 0
+    insertions: List[Tuple[int, str, ContentStreamInstruction]] = []
+    tagged_text_indices: set = set()
+    tagged_do_indices: set = set()
+
+    def process_bbox(bbox_elem: SemanticBbox, idx_prefix: str = "") -> None:
+        """Process a semantic bbox and its children recursively."""
+        nonlocal current_mcid
+
+        elem_id = f"{idx_prefix}bbox_{current_mcid}"
+
+        # Handle Figure elements - match to Do operators by position
+        if bbox_elem.role == "Figure":
+            # Find Do operator within this bbox (simplified: use first untagged Do)
+            for do_idx in do_indices:
+                if do_idx not in tagged_do_indices:
+                    role_name = Name("/Figure")
+                    bdc_dict = Dictionary({"/MCID": current_mcid})
+                    bdc_instruction = ContentStreamInstruction(
+                        [role_name, bdc_dict],
+                        Operator("BDC")
+                    )
+                    emc_instruction = ContentStreamInstruction([], Operator("EMC"))
+
+                    insertions.append((do_idx, 'before', bdc_instruction))
+                    insertions.append((do_idx, 'after', emc_instruction))
+
+                    tagged_do_indices.add(do_idx)
+                    mcid_map[elem_id] = current_mcid
+                    bbox_elem.mcid = current_mcid
+                    current_mcid += 1
+                    break
+            return
+
+        # For text elements: find all words within this bbox
+        contained_words = [w for w in words if bbox_contains(bbox_elem.bbox, w.bbox)]
+
+        if contained_words:
+            # Get all content_stream_indices for words in this bbox
+            indices = [w.content_stream_index for w in contained_words
+                      if w.content_stream_index is not None]
+
+            if indices:
+                min_idx = min(indices)
+                max_idx = max(indices)
+
+                # Verify these are text operators
+                valid_indices = [i for i in indices if i in text_indices and i not in tagged_text_indices]
+
+                if valid_indices:
+                    min_idx = min(valid_indices)
+                    max_idx = max(valid_indices)
+
+                    # Create BDC/EMC wrapping the RANGE of operators
+                    role_name = Name(f"/{bbox_elem.role}")
+                    bdc_dict = Dictionary({"/MCID": current_mcid})
+                    bdc_instruction = ContentStreamInstruction(
+                        [role_name, bdc_dict],
+                        Operator("BDC")
+                    )
+                    emc_instruction = ContentStreamInstruction([], Operator("EMC"))
+
+                    insertions.append((min_idx, 'before', bdc_instruction))
+                    insertions.append((max_idx, 'after', emc_instruction))
+
+                    # Mark all operators in range as tagged
+                    for i in valid_indices:
+                        tagged_text_indices.add(i)
+
+                    mcid_map[elem_id] = current_mcid
+                    bbox_elem.mcid = current_mcid
+                    current_mcid += 1
+
+        # Process children (for lists and tables)
+        if bbox_elem.children:
+            for child in bbox_elem.children:
+                process_bbox(child, f"{elem_id}_")
+
+    # Process all top-level semantic bboxes
+    for bbox_elem in semantic_bboxes:
+        process_bbox(bbox_elem)
+
+    # Tag remaining text operators as Artifacts
+    artifact_bdc = ContentStreamInstruction(
+        [Name("/Artifact"), Dictionary()],
+        Operator("BDC")
+    )
+    artifact_emc = ContentStreamInstruction([], Operator("EMC"))
+
+    for text_idx in text_indices:
+        if text_idx not in tagged_text_indices:
+            insertions.append((text_idx, 'before', artifact_bdc))
+            insertions.append((text_idx, 'after', artifact_emc))
+
+    # Tag remaining Do operators as Artifacts (decorative images)
+    for do_idx in do_indices:
+        if do_idx not in tagged_do_indices:
+            insertions.append((do_idx, 'before', artifact_bdc))
+            insertions.append((do_idx, 'after', artifact_emc))
+
+    # Apply insertions in reverse order of index
+    # For the same index, process 'after' first, then 'before'
+    insertions.sort(key=lambda x: (x[0], 1 if x[1] == 'after' else 0), reverse=True)
+
+    for idx, position, instruction in insertions:
+        if position == 'before':
+            instructions.insert(idx, instruction)
+        else:
+            instructions.insert(idx + 1, instruction)
+
+    # Write back
+    new_stream = unparse_content_stream(instructions)
+    page.Contents = pdf.make_stream(new_stream)
+
+    return mcid_map
+
+
 def create_link_annotations(pdf: Pdf, elements: List[AnnotatedElement], struct_parent_start: int = 0) -> Tuple[Dict[str, Any], int]:
     """
     Create PDF link annotations for Link elements that have URIs.
