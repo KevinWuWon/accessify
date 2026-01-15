@@ -30,6 +30,76 @@ from accessify_core import (
 )
 
 
+def copy_link_annotations_from_source(
+    source_pdf: Pdf,
+    dest_pdf: Pdf,
+    link_bboxes: list[SemanticBbox],
+) -> int:
+    """Copy link annotations from source PDF and add accessibility attributes.
+
+    For each Link SemanticBbox, finds the matching annotation in the source PDF
+    by URI, copies it to the destination, and adds /StructParent and /Contents.
+
+    Args:
+        source_pdf: The original input PDF
+        dest_pdf: The output PDF being built
+        link_bboxes: List of SemanticBbox with role="Link"
+
+    Returns:
+        Number of link annotations copied.
+    """
+    links_copied = 0
+    struct_parent_idx = 0
+
+    for page_idx, page in enumerate(source_pdf.pages):
+        if "/Annots" not in page:
+            continue
+
+        dest_page = dest_pdf.pages[page_idx]
+        if "/Annots" not in dest_page:
+            dest_page["/Annots"] = Array([])
+        dest_annots = list(dest_page["/Annots"])
+
+        for annot_ref in page["/Annots"]:
+            annot = annot_ref.get_object()
+            if annot.get("/Subtype") != Name("/Link"):
+                continue
+
+            # Get URI from action
+            action = annot.get("/A")
+            if not action or action.get("/S") != Name("/URI"):
+                continue
+            uri = str(action.get("/URI", ""))
+
+            # Find matching SemanticBbox to get text for /Contents
+            link_text = uri
+            for bbox in link_bboxes:
+                if bbox.uri == uri and bbox.page == page_idx:
+                    link_text = bbox.text or uri
+                    break
+
+            # Add accessibility attributes
+            annot["/StructParent"] = struct_parent_idx
+            annot["/Contents"] = String(link_text)
+
+            # Copy to destination and store reference
+            copied_ref = dest_pdf.copy_foreign(annot_ref)
+            dest_annots.append(copied_ref)
+
+            # Store on matching bbox for OBJR in structure tree
+            for bbox in link_bboxes:
+                if bbox.uri == uri and bbox.page == page_idx and bbox.link_annot_ref is None:
+                    bbox.link_annot_ref = copied_ref
+                    break
+
+            struct_parent_idx += 1
+            links_copied += 1
+
+        dest_page["/Annots"] = Array(dest_annots)
+
+    return links_copied
+
+
 @dataclass
 class StagedElement:
     """A staged annotation element."""
@@ -671,8 +741,20 @@ def build_structure_tree_from_bboxes(
             "/Pg": pdf.pages[bbox.page].obj,
         })
 
-        # Add MCID reference if assigned
-        if bbox.mcid is not None:
+        # Handle Link elements with OBJR (Object Reference to link annotation)
+        if bbox.role == "Link" and bbox.link_annot_ref is not None:
+            # Create OBJR pointing to the link annotation
+            objr = Dictionary({
+                "/Type": Name("/OBJR"),
+                "/Pg": pdf.pages[bbox.page].obj,
+                "/Obj": bbox.link_annot_ref,
+            })
+            struct_elem["/K"] = objr
+            # Add alt text for accessibility
+            alt_text = bbox.text or bbox.uri or "Link"
+            struct_elem["/Alt"] = String(alt_text)
+        # Add MCID reference if assigned (for non-link elements)
+        elif bbox.mcid is not None:
             struct_elem["/K"] = Dictionary({
                 "/Type": Name("/MCR"),
                 "/Pg": pdf.pages[bbox.page].obj,
@@ -927,35 +1009,53 @@ async def finalize_document(args: dict[str, Any]) -> dict[str, Any]:
     # Convert to SemanticBbox tree
     semantic_bboxes = [_staged_to_semantic(_state.elements[eid]) for eid in top_level_ids]
 
-    # Open PDF and apply annotations
-    with Pdf.open(_state.pdf_path) as pdf:
-        total_mcids = 0
+    # Helper to collect all bboxes for a page
+    def collect_bboxes_for_page(bboxes: list[SemanticBbox], target_page: int) -> list[SemanticBbox]:
+        result = []
+        for bbox in bboxes:
+            if bbox.page == target_page:
+                result.append(bbox)
+            if bbox.children:
+                result.extend(collect_bboxes_for_page(bbox.children, target_page))
+        return result
 
-        # Helper to collect all bboxes for a page
-        def collect_bboxes_for_page(bboxes: list[SemanticBbox], target_page: int) -> list[SemanticBbox]:
-            result = []
-            for bbox in bboxes:
-                if bbox.page == target_page:
-                    result.append(bbox)
-                if bbox.children:
-                    result.extend(collect_bboxes_for_page(bbox.children, target_page))
-            return result
+    # Helper to collect all Link bboxes
+    def collect_link_bboxes(bboxes: list[SemanticBbox]) -> list[SemanticBbox]:
+        result = []
+        for bbox in bboxes:
+            if bbox.role == "Link":
+                result.append(bbox)
+            if bbox.children:
+                result.extend(collect_link_bboxes(bbox.children))
+        return result
 
-        # Process each page
-        for page_idx in range(len(pdf.pages)):
-            page_bboxes = collect_bboxes_for_page(semantic_bboxes, page_idx)
+    # Open both source and destination PDFs
+    with Pdf.open(_state.pdf_path) as source_pdf:
+        with Pdf.new() as pdf:
+            # Copy all pages from source
+            pdf.pages.extend(source_pdf.pages)
 
-            if page_bboxes and page_idx < len(_state.page_words):
-                mcid_map = inject_mcids_by_bbox(
-                    pdf, page_idx, page_bboxes, _state.page_words[page_idx].words
-                )
-                total_mcids += len(mcid_map)
+            total_mcids = 0
 
-        # Build structure tree
-        build_structure_tree_from_bboxes(pdf, semantic_bboxes, title, author, lang)
+            # Process each page for MCIDs
+            for page_idx in range(len(pdf.pages)):
+                page_bboxes = collect_bboxes_for_page(semantic_bboxes, page_idx)
 
-        # Save
-        pdf.save(output_path)
+                if page_bboxes and page_idx < len(_state.page_words):
+                    mcid_map = inject_mcids_by_bbox(
+                        pdf, page_idx, page_bboxes, _state.page_words[page_idx].words
+                    )
+                    total_mcids += len(mcid_map)
+
+            # Copy link annotations from source and add accessibility attributes
+            link_bboxes = collect_link_bboxes(semantic_bboxes)
+            links_copied = copy_link_annotations_from_source(source_pdf, pdf, link_bboxes)
+
+            # Build structure tree
+            build_structure_tree_from_bboxes(pdf, semantic_bboxes, title, author, lang)
+
+            # Save
+            pdf.save(output_path)
 
     # Verify the output
     verification = verify_accessibility(output_path)
@@ -980,6 +1080,7 @@ Results:
 - Elements processed: {num_elements}
 - Top-level elements: {len(top_level_ids)}
 - MCIDs created: {total_mcids}
+- Links copied: {links_copied}
 - Role counts: {json.dumps(role_counts)}
 
 Verification:

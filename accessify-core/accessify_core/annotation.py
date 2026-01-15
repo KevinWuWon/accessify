@@ -557,6 +557,8 @@ class SemanticBbox:
     page: int = 0
     # Assigned during processing
     mcid: Optional[int] = None
+    # Link annotation reference (set during link annotation creation)
+    link_annot_ref: Optional[Any] = None
 
 
 def inject_mcids_by_bbox(

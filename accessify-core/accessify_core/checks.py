@@ -1422,6 +1422,7 @@ def check_link_urls(original_filepath: str, output_filepath: str) -> dict[str, A
     has_issues = (
         len(details["mismatched_urls"]) > 0
         or len(details["fabricated_links"]) > 0
+        or len(details["missing_links"]) > 0
     )
 
     if details["original_link_count"] == 0 and details["output_link_count"] == 0:
