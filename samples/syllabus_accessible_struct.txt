@@ -31,6 +31,22 @@ ClassMap: (none)
 ParentTree: 2 entries
 IDTree: (none)
 
+--- Bookmarks ---
+  (no bookmarks)
+
+--- Annotations ---
+  [0] Link (page 1)
+      rect: [228.06, 543.85, 406.83, 566.34]
+      contents: "Introduction to Physics, Second Edition (https://www.washington.edu/accesscomputing/AU/after.html)"
+      uri: "https://www.washington.edu/accesscomputing/AU/after.html"
+      structParent: 1
+
+--- Article Threads ---
+  (no article threads)
+
+--- Artifacts ---
+  (no artifacts)
+
 --- Structure Tree ---
 └── Document
     │
@@ -59,18 +75,7 @@ IDTree: (none)
     │   │   │   page: 1
     │   │   │   mcids: [83]
     │   │   │
-    │   │   ├── ?
-    │   │   │   │   page: 1
-    │   │   │   │   Obj: {
-    │   │   │   │       "A": {
-    │   │   │   │         "S": "URI",
-    │   │   │   │         "Type": "Action",
-    │   │   │   │         "URI": "https://www.washington.edu/accesscomputing/AU/after.html"
-    │   │   │   │       },
-    │   │   │   │       "BS": {
-    │   │   │   │         "W": 0
-    │   │   │   │       },
-    │   │   │   │       "Contents": "Introduction to Physics, Second Edi... (8 keys)
+    │   │   ├── [OBJR] page=1 uri=https://www.washington.edu/accesscomputing/AU/after.html
     │   │   └── [MCR] mcid=83
     │   └── [MCR] mcid=84
     ├── H2
