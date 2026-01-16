@@ -357,6 +357,117 @@ def extract_bookmarks(pdf: pikepdf.Pdf) -> list[dict]:
     return []
 
 
+def extract_article_threads(pdf: pikepdf.Pdf) -> list[dict]:
+    """Extract article threads (reading order beads for multi-column layouts).
+
+    Article Threads define reading order sequences across pages, commonly used
+    for multi-column magazine-style layouts. Each thread contains beads that
+    specify rectangular regions to read in sequence.
+    """
+    threads_root = pdf.Root.get("/Threads")
+    if not threads_root:
+        return []
+
+    threads = []
+
+    try:
+        threads_array = (
+            threads_root
+            if isinstance(threads_root, pikepdf.Array)
+            else pdf.get_object(threads_root)
+        )
+
+        for thread_ref in threads_array:
+            try:
+                thread_dict = (
+                    thread_ref
+                    if isinstance(thread_ref, pikepdf.Dictionary)
+                    else pdf.get_object(thread_ref)
+                )
+
+                thread_info: dict[str, Any] = {}
+
+                # Thread info (/I dictionary with Title, Author, Subject, etc.)
+                if "/I" in thread_dict:
+                    info = thread_dict["/I"]
+                    if isinstance(info, pikepdf.Dictionary):
+                        if "/Title" in info:
+                            thread_info["title"] = str(info["/Title"])
+                        if "/Author" in info:
+                            thread_info["author"] = str(info["/Author"])
+                        if "/Subject" in info:
+                            thread_info["subject"] = str(info["/Subject"])
+                        if "/Keywords" in info:
+                            thread_info["keywords"] = str(info["/Keywords"])
+                        if "/CreationDate" in info:
+                            thread_info["creationDate"] = str(info["/CreationDate"])
+                        if "/ModDate" in info:
+                            thread_info["modDate"] = str(info["/ModDate"])
+
+                # Extract beads (linked list starting at /F)
+                beads = []
+                first_bead = thread_dict.get("/F")
+                if first_bead:
+                    current = (
+                        first_bead
+                        if isinstance(first_bead, pikepdf.Dictionary)
+                        else pdf.get_object(first_bead)
+                    )
+                    seen_beads = set()
+                    max_beads = 1000  # Safety limit
+
+                    while current and len(beads) < max_beads:
+                        # Avoid infinite loops in circular bead lists
+                        bead_id = id(current)
+                        if bead_id in seen_beads:
+                            break
+                        seen_beads.add(bead_id)
+
+                        bead_info: dict[str, Any] = {}
+
+                        # Page reference
+                        if "/P" in current:
+                            try:
+                                page_obj = current["/P"]
+                                for i, page in enumerate(pdf.pages):
+                                    if page.obj == page_obj:
+                                        bead_info["page"] = i + 1
+                                        break
+                            except Exception:
+                                pass
+
+                        # Bead rectangle (reading region)
+                        if "/R" in current:
+                            rect = get_object_value(current["/R"])
+                            if rect and len(rect) == 4:
+                                bead_info["rect"] = [float(v) for v in rect]
+
+                        if bead_info:
+                            beads.append(bead_info)
+
+                        # Move to next bead in linked list
+                        next_bead = current.get("/N")
+                        if not next_bead or next_bead == first_bead:
+                            break  # End of list or circular back to first
+                        current = (
+                            next_bead
+                            if isinstance(next_bead, pikepdf.Dictionary)
+                            else pdf.get_object(next_bead)
+                        )
+
+                thread_info["beads"] = beads
+                thread_info["beadCount"] = len(beads)
+                threads.append(thread_info)
+
+            except Exception:
+                pass
+
+    except Exception:
+        pass
+
+    return threads
+
+
 def extract_annotations(pdf: pikepdf.Pdf) -> list[dict]:
     """Extract all annotations with their positions."""
     annotations = []
@@ -559,6 +670,76 @@ def extract_mcid_positions(pdf: pikepdf.Pdf, pdf_path: str) -> dict[int, list[di
     return mcid_positions
 
 
+def extract_artifacts(pdf_path: str) -> list[dict]:
+    """Extract artifacts (non-content items marked as excluded from reading order).
+
+    Artifacts are marked content with tag='Artifact' and no MCID. They include
+    page numbers, headers/footers, decorative elements, etc.
+
+    Returns a list of artifact dicts with page, rect, text, and artifactType.
+    """
+    artifacts = []
+
+    with pdfplumber.open(pdf_path) as plumber_pdf:
+        for page_num, page in enumerate(plumber_pdf.pages, 1):
+            # Group artifact chars by contiguous runs (since they have no MCID)
+            # We'll create one artifact entry per line of artifact text
+            artifact_chars = [c for c in page.chars if c.get('tag') == 'Artifact']
+
+            if not artifact_chars:
+                continue
+
+            # Group by approximate Y position (same line = same artifact block)
+            # Use a tolerance for grouping chars on same line
+            y_tolerance = 3.0
+            current_group: list[dict] = []
+            groups: list[list[dict]] = []
+
+            for char in sorted(artifact_chars, key=lambda c: (c['top'], c['x0'])):
+                if not current_group:
+                    current_group.append(char)
+                elif abs(char['top'] - current_group[-1]['top']) <= y_tolerance:
+                    current_group.append(char)
+                else:
+                    groups.append(current_group)
+                    current_group = [char]
+
+            if current_group:
+                groups.append(current_group)
+
+            # Convert groups to artifact entries
+            for chars in groups:
+                x0 = min(c['x0'] for c in chars)
+                y0 = min(c['top'] for c in chars)
+                x1 = max(c['x1'] for c in chars)
+                y1 = max(c['bottom'] for c in chars)
+                text = ''.join(c.get('text', '') for c in chars).strip()
+
+                artifacts.append({
+                    'page': page_num,
+                    'rect': [x0, y0, x1, y1],
+                    'text': text[:100] if text else '',
+                    'artifactType': 'Text',
+                })
+
+            # Also check images marked as artifacts
+            artifact_images = [img for img in page.images if img.get('tag') == 'Artifact']
+            for img in artifact_images:
+                artifacts.append({
+                    'page': page_num,
+                    'rect': [
+                        img.get('x0', 0),
+                        img.get('top', 0),
+                        img.get('x1', 0),
+                        img.get('bottom', 0),
+                    ],
+                    'text': '',
+                    'artifactType': 'Image',
+                })
+
+    return artifacts
+
+
 def extract_for_visualization(pdf_path: str) -> dict:
     """Extract all data needed for visualization."""
     result: dict[str, Any] = {
@@ -568,15 +749,20 @@ def extract_for_visualization(pdf_path: str) -> dict:
     with pikepdf.Pdf.open(pdf_path) as pdf:
         result["metadata"] = extract_metadata(pdf)
         result["structureTree"] = extract_structure_tree(pdf)
+        result["structTreeRootMetadata"] = extract_struct_tree_root_metadata(pdf)
         result["bookmarks"] = extract_bookmarks(pdf)
         result["pages"] = extract_page_info(pdf)
         result["annotations"] = extract_annotations(pdf)
+        result["articleThreads"] = extract_article_threads(pdf)
 
         # Extract MCID positions
         result["mcidPositions"] = extract_mcid_positions(pdf, pdf_path)
 
     # Extract images with positions using pdfplumber
     result["images"] = extract_images_with_positions(pdf_path)
+
+    # Extract artifacts (non-content items)
+    result["artifacts"] = extract_artifacts(pdf_path)
 
     # Encode PDF as base64 for embedding
     pdf_bytes = Path(pdf_path).read_bytes()

@@ -178,11 +178,172 @@ def format_element(element: dict, indent: str = "", is_last: bool = True) -> lis
     return lines
 
 
+def format_bookmark(bookmark: dict, indent: str = "", is_last: bool = True) -> list[str]:
+    """Format a single bookmark and its children."""
+    lines = []
+
+    branch = "└── " if is_last else "├── "
+    child_indent = indent + ("    " if is_last else "│   ")
+
+    # Title with styling indicators
+    title = bookmark.get("title", "Untitled")
+    style_markers = []
+    if bookmark.get("bold"):
+        style_markers.append("bold")
+    if bookmark.get("italic"):
+        style_markers.append("italic")
+    style_str = f" [{', '.join(style_markers)}]" if style_markers else ""
+
+    lines.append(f"{indent}{branch}{title}{style_str}")
+
+    # Destination or action
+    if bookmark.get("dest"):
+        dest = bookmark["dest"]
+        if isinstance(dest, list):
+            lines.append(f"{child_indent}│   dest: Page {dest[0] if dest else '?'}")
+        else:
+            lines.append(f"{child_indent}│   dest: {format_value(dest)}")
+    if bookmark.get("action"):
+        lines.append(f"{child_indent}│   action: {format_value(bookmark['action'])}")
+
+    # Children
+    children = bookmark.get("children", [])
+    if children:
+        for i, child in enumerate(children):
+            is_last_child = (i == len(children) - 1)
+            child_lines = format_bookmark(child, child_indent, is_last_child)
+            lines.extend(child_lines)
+
+    return lines
+
+
+def format_bookmarks(bookmarks: list[dict]) -> str:
+    """Format all bookmarks as text."""
+    lines = []
+    lines.append("--- Bookmarks ---")
+
+    if not bookmarks:
+        lines.append("  (no bookmarks)")
+        return "\n".join(lines)
+
+    for i, bookmark in enumerate(bookmarks):
+        is_last = (i == len(bookmarks) - 1)
+        bookmark_lines = format_bookmark(bookmark, "", is_last)
+        lines.extend(bookmark_lines)
+
+    return "\n".join(lines)
+
+
+def format_annotation(annot: dict, index: int) -> list[str]:
+    """Format a single annotation with full details."""
+    lines = []
+
+    subtype = annot.get("subtype", "Unknown")
+    page = annot.get("page", "?")
+    lines.append(f"  [{index}] {subtype} (page {page})")
+
+    # Rect
+    if annot.get("rect"):
+        rect = annot["rect"]
+        try:
+            lines.append(f"      rect: [{float(rect[0]):.2f}, {float(rect[1]):.2f}, {float(rect[2]):.2f}, {float(rect[3]):.2f}]")
+        except (ValueError, TypeError):
+            lines.append(f"      rect: {rect}")
+
+    # Contents
+    if annot.get("contents"):
+        lines.append(f"      contents: {format_value(annot['contents'])}")
+
+    # URI
+    if annot.get("uri"):
+        lines.append(f"      uri: {format_value(annot['uri'])}")
+
+    # StructParent
+    if annot.get("structParent") is not None:
+        lines.append(f"      structParent: {annot['structParent']}")
+
+    return lines
+
+
+def format_annotations(annotations: list[dict]) -> str:
+    """Format all annotations as text."""
+    lines = []
+    lines.append("--- Annotations ---")
+
+    if not annotations:
+        lines.append("  (no annotations)")
+        return "\n".join(lines)
+
+    for i, annot in enumerate(annotations):
+        annot_lines = format_annotation(annot, i)
+        lines.extend(annot_lines)
+
+    return "\n".join(lines)
+
+
+def format_article_thread(thread: dict, index: int) -> list[str]:
+    """Format a single article thread with its beads."""
+    lines = []
+
+    title = thread.get("title", f"Thread {index + 1}")
+    bead_count = thread.get("beadCount", 0)
+    lines.append(f"  [{index}] {title} ({bead_count} beads)")
+
+    # Thread metadata
+    if thread.get("author"):
+        lines.append(f"      author: {format_value(thread['author'])}")
+    if thread.get("subject"):
+        lines.append(f"      subject: {format_value(thread['subject'])}")
+    if thread.get("keywords"):
+        lines.append(f"      keywords: {format_value(thread['keywords'])}")
+    if thread.get("creationDate"):
+        lines.append(f"      created: {format_value(thread['creationDate'])}")
+    if thread.get("modDate"):
+        lines.append(f"      modified: {format_value(thread['modDate'])}")
+
+    # Beads (reading order sequence)
+    beads = thread.get("beads", [])
+    if beads:
+        lines.append("      beads:")
+        for i, bead in enumerate(beads):
+            page = bead.get("page", "?")
+            rect = bead.get("rect")
+            if rect:
+                try:
+                    rect_str = f"[{float(rect[0]):.1f}, {float(rect[1]):.1f}, {float(rect[2]):.1f}, {float(rect[3]):.1f}]"
+                except (ValueError, TypeError):
+                    rect_str = str(rect)
+                lines.append(f"        {i + 1}. page {page}: {rect_str}")
+            else:
+                lines.append(f"        {i + 1}. page {page}")
+
+    return lines
+
+
+def format_article_threads(threads: list[dict]) -> str:
+    """Format all article threads as text."""
+    lines = []
+    lines.append("--- Article Threads ---")
+
+    if not threads:
+        lines.append("  (no article threads)")
+        return "\n".join(lines)
+
+    for i, thread in enumerate(threads):
+        thread_lines = format_article_thread(thread, i)
+        lines.extend(thread_lines)
+
+    return "\n".join(lines)
+
+
 def format_structure_tree_text(
     structure_tree: list[dict],
     struct_root_metadata: dict,
     doc_metadata: dict,
-    filename: str
+    filename: str,
+    bookmarks: list[dict] | None = None,
+    annotations: list[dict] | None = None,
+    article_threads: list[dict] | None = None,
 ) -> str:
     """Format the complete structure tree as text."""
     lines = []
@@ -206,6 +367,21 @@ def format_structure_tree_text(
     # StructTreeRoot metadata
     lines.append(format_struct_tree_root_metadata(struct_root_metadata))
     lines.append("")
+
+    # Bookmarks
+    if bookmarks is not None:
+        lines.append(format_bookmarks(bookmarks))
+        lines.append("")
+
+    # Annotations
+    if annotations is not None:
+        lines.append(format_annotations(annotations))
+        lines.append("")
+
+    # Article Threads
+    if article_threads is not None:
+        lines.append(format_article_threads(article_threads))
+        lines.append("")
 
     # Structure tree
     lines.append("--- Structure Tree ---")

@@ -10,6 +10,9 @@ from pathlib import Path
 import pikepdf
 
 from viz_extraction import (
+    extract_annotations,
+    extract_article_threads,
+    extract_bookmarks,
     extract_for_visualization,
     extract_metadata,
     extract_struct_tree_root_metadata,
@@ -68,12 +71,18 @@ Examples:
             structure_tree = extract_structure_tree(pdf)
             struct_root_metadata = extract_struct_tree_root_metadata(pdf)
             doc_metadata = extract_metadata(pdf)
+            bookmarks = extract_bookmarks(pdf)
+            annotations = extract_annotations(pdf)
+            article_threads = extract_article_threads(pdf)
 
         text_output = format_structure_tree_text(
             structure_tree,
             struct_root_metadata,
             doc_metadata,
             Path(args.input_pdf).name,
+            bookmarks=bookmarks,
+            annotations=annotations,
+            article_threads=article_threads,
         )
 
         if args.output == "-":
