@@ -118,6 +118,17 @@ def format_element(element: dict, indent: str = "", is_last: bool = True) -> lis
         lines.append(f"{indent}{branch}[MCR] mcid={mcid}")
         return lines
 
+    if element.get("type") == "OBJR":
+        # Object reference (link annotation reference)
+        page = element.get("page", "?")
+        obj_info = element.get("Obj", {})
+        uri = obj_info.get("A", {}).get("URI", "") if isinstance(obj_info, dict) else ""
+        if uri:
+            lines.append(f"{indent}{branch}[OBJR] page={page} uri={uri}")
+        else:
+            lines.append(f"{indent}{branch}[OBJR] page={page}")
+        return lines
+
     # Main element line
     lines.append(f"{indent}{branch}{tag}")
 

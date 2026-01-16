@@ -53,6 +53,23 @@ def extract_structure_tree(pdf: pikepdf.Pdf) -> list[dict]:
         if "/MCID" in obj and "/S" not in obj:
             return {"type": "MCR", "mcid": int(obj["/MCID"])}
 
+        # Handle OBJR dictionary (Object Reference, used for link annotations)
+        if "/Type" in obj and str(obj["/Type"]) == "/OBJR":
+            result: dict[str, Any] = {"type": "OBJR"}
+            if "/Obj" in obj:
+                annot = obj["/Obj"]
+                result["Obj"] = get_object_value(annot)
+            if "/Pg" in obj:
+                try:
+                    page_obj = obj["/Pg"]
+                    for i, page in enumerate(pdf.pages):
+                        if page.obj == page_obj:
+                            result["page"] = i + 1
+                            break
+                except Exception:
+                    pass
+            return result
+
         element: dict[str, Any] = {"depth": depth}
 
         # Structure type (tag name)

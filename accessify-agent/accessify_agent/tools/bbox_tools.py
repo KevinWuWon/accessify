@@ -30,38 +30,41 @@ from accessify_core import (
 )
 
 
-def copy_link_annotations_from_source(
+def copy_or_create_link_annotations(
     source_pdf: Pdf,
     dest_pdf: Pdf,
     link_bboxes: list[SemanticBbox],
-) -> int:
-    """Copy link annotations from source PDF and add accessibility attributes.
+) -> tuple[int, int, list[SemanticBbox]]:
+    """Update existing link annotations or create new ones for Link bboxes.
 
-    For each Link SemanticBbox, finds the matching annotation in the source PDF
-    by URI, copies it to the destination, and adds /StructParent and /Contents.
+    Since pages.extend() already copies annotations, this function:
+    1. Updates existing link annotations in dest_pdf with /StructParent and /Contents
+    2. Creates new annotations for Link bboxes that have no matching annotation
+    3. Returns synthetic SemanticBbox objects for orphaned link annotations
 
     Args:
-        source_pdf: The original input PDF
-        dest_pdf: The output PDF being built
+        source_pdf: The original input PDF (unused, kept for API compatibility)
+        dest_pdf: The output PDF being built (already has pages copied)
         link_bboxes: List of SemanticBbox with role="Link"
 
     Returns:
-        Number of link annotations copied.
+        Tuple of (links_updated, links_created, orphaned_link_bboxes).
+        orphaned_link_bboxes are synthetic SemanticBbox objects for link annotations
+        that weren't matched to any semantic element.
     """
-    links_copied = 0
+    links_updated = 0
+    links_created = 0
     struct_parent_idx = 0
+    orphaned_link_bboxes: list[SemanticBbox] = []
 
-    for page_idx, page in enumerate(source_pdf.pages):
+    # Phase 1: Update existing link annotations in dest_pdf
+    for page_idx, page in enumerate(dest_pdf.pages):
         if "/Annots" not in page:
             continue
 
-        dest_page = dest_pdf.pages[page_idx]
-        if "/Annots" not in dest_page:
-            dest_page["/Annots"] = Array([])
-        dest_annots = list(dest_page["/Annots"])
+        page_height = float(page.MediaBox[3])
 
-        for annot_ref in page["/Annots"]:
-            annot = annot_ref.get_object()
+        for annot in page["/Annots"]:
             if annot.get("/Subtype") != Name("/Link"):
                 continue
 
@@ -73,31 +76,100 @@ def copy_link_annotations_from_source(
 
             # Find matching SemanticBbox to get text for /Contents
             link_text = uri
+            matched_bbox = None
             for bbox in link_bboxes:
-                if bbox.uri == uri and bbox.page == page_idx:
+                if bbox.uri == uri and bbox.page == page_idx and bbox.link_annot_ref is None:
                     link_text = bbox.text or uri
+                    matched_bbox = bbox
                     break
 
             # Add accessibility attributes
             annot["/StructParent"] = struct_parent_idx
             annot["/Contents"] = String(link_text)
 
-            # Copy to destination and store reference
-            copied_ref = dest_pdf.copy_foreign(annot_ref)
-            dest_annots.append(copied_ref)
+            if matched_bbox:
+                # Store reference on matching bbox for OBJR in structure tree
+                matched_bbox.link_annot_ref = annot
+            else:
+                # No matching semantic element - create a synthetic one
+                # Convert PDF rect to top-left origin bbox
+                rect = annot.get("/Rect")
+                if rect:
+                    x0, y0, x1, y1 = [float(r) for r in rect]
+                    # PDF y is from bottom, convert to top-left origin
+                    bbox_coords = [x0, page_height - y1, x1, page_height - y0]
+                else:
+                    bbox_coords = [0, 0, 100, 20]
 
-            # Store on matching bbox for OBJR in structure tree
-            for bbox in link_bboxes:
-                if bbox.uri == uri and bbox.page == page_idx and bbox.link_annot_ref is None:
-                    bbox.link_annot_ref = copied_ref
-                    break
+                orphan_bbox = SemanticBbox(
+                    role="Link",
+                    bbox=bbox_coords,
+                    text=link_text,
+                    uri=uri,
+                    page=page_idx,
+                    link_annot_ref=annot,
+                )
+                orphaned_link_bboxes.append(orphan_bbox)
 
             struct_parent_idx += 1
-            links_copied += 1
+            links_updated += 1
+
+    # Phase 2: Create new annotations for unmatched Link bboxes
+    # Group unmatched links by page
+    unmatched_by_page: dict[int, list[SemanticBbox]] = {}
+    for bbox in link_bboxes:
+        if bbox.link_annot_ref is None and bbox.uri:
+            unmatched_by_page.setdefault(bbox.page, []).append(bbox)
+
+    for page_idx, bboxes in unmatched_by_page.items():
+        dest_page = dest_pdf.pages[page_idx]
+        page_height = float(dest_page.MediaBox[3])
+
+        if "/Annots" not in dest_page:
+            dest_page["/Annots"] = Array([])
+        dest_annots = list(dest_page["/Annots"])
+
+        for bbox in bboxes:
+            # Convert bbox from top-left origin to PDF bottom-left origin
+            x0, top, x1, bottom = bbox.bbox
+            rect = [
+                float(x0),
+                page_height - float(bottom),
+                float(x1),
+                page_height - float(top),
+            ]
+
+            # Create URI action
+            action = Dictionary({
+                "/Type": Name("/Action"),
+                "/S": Name("/URI"),
+                "/URI": String(bbox.uri),
+            })
+
+            link_contents = bbox.text or bbox.uri or "Link"
+
+            # Create link annotation
+            link_annot = Dictionary({
+                "/Type": Name("/Annot"),
+                "/Subtype": Name("/Link"),
+                "/Rect": Array([float(r) for r in rect]),
+                "/Border": Array([0, 0, 0]),
+                "/A": action,
+                "/F": 4,
+                "/StructParent": struct_parent_idx,
+                "/Contents": String(link_contents),
+            })
+
+            link_annot_ref = dest_pdf.make_indirect(link_annot)
+            dest_annots.append(link_annot_ref)
+            bbox.link_annot_ref = link_annot_ref
+
+            struct_parent_idx += 1
+            links_created += 1
 
         dest_page["/Annots"] = Array(dest_annots)
 
-    return links_copied
+    return links_updated, links_created, orphaned_link_bboxes
 
 
 @dataclass
@@ -1047,9 +1119,15 @@ async def finalize_document(args: dict[str, Any]) -> dict[str, Any]:
                     )
                     total_mcids += len(mcid_map)
 
-            # Copy link annotations from source and add accessibility attributes
+            # Copy existing link annotations or create new ones
             link_bboxes = collect_link_bboxes(semantic_bboxes)
-            links_copied = copy_link_annotations_from_source(source_pdf, pdf, link_bboxes)
+            links_copied, links_created, orphaned_links = copy_or_create_link_annotations(source_pdf, pdf, link_bboxes)
+
+            # Add orphaned links (existing annotations not matched to semantic elements)
+            # to the semantic tree so they get structure elements, then re-sort
+            # by reading order (page, y, x)
+            semantic_bboxes.extend(orphaned_links)
+            semantic_bboxes.sort(key=lambda b: (b.page, b.bbox[1], b.bbox[0]))
 
             # Build structure tree
             build_structure_tree_from_bboxes(pdf, semantic_bboxes, title, author, lang)
@@ -1080,7 +1158,7 @@ Results:
 - Elements processed: {num_elements}
 - Top-level elements: {len(top_level_ids)}
 - MCIDs created: {total_mcids}
-- Links copied: {links_copied}
+- Links: {links_copied} updated, {links_created} created
 - Role counts: {json.dumps(role_counts)}
 
 Verification:
