@@ -336,6 +336,45 @@ def format_article_threads(threads: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def format_artifact(artifact: dict, index: int) -> list[str]:
+    """Format a single artifact with full details."""
+    lines = []
+
+    artifact_type = artifact.get("artifactType", "Unknown")
+    page = artifact.get("page", "?")
+    lines.append(f"  [{index}] {artifact_type} (page {page})")
+
+    # Rect
+    if artifact.get("rect"):
+        rect = artifact["rect"]
+        try:
+            lines.append(f"      rect: [{float(rect[0]):.2f}, {float(rect[1]):.2f}, {float(rect[2]):.2f}, {float(rect[3]):.2f}]")
+        except (ValueError, TypeError):
+            lines.append(f"      rect: {rect}")
+
+    # Text
+    if artifact.get("text"):
+        lines.append(f"      text: {format_value(artifact['text'])}")
+
+    return lines
+
+
+def format_artifacts(artifacts: list[dict]) -> str:
+    """Format all artifacts as text."""
+    lines = []
+    lines.append("--- Artifacts ---")
+
+    if not artifacts:
+        lines.append("  (no artifacts)")
+        return "\n".join(lines)
+
+    for i, artifact in enumerate(artifacts):
+        artifact_lines = format_artifact(artifact, i)
+        lines.extend(artifact_lines)
+
+    return "\n".join(lines)
+
+
 def format_structure_tree_text(
     structure_tree: list[dict],
     struct_root_metadata: dict,
