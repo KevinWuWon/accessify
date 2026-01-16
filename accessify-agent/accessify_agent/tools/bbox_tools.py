@@ -193,13 +193,25 @@ class StagedElement:
 
 
 @dataclass
+class ExistingLink:
+    """An existing link annotation extracted from the source PDF."""
+    id: str  # Unique ID like "link_0", "link_1", etc.
+    page: int
+    bbox: list[float]  # Top-left origin
+    uri: str
+    text: str  # Derived from words in bbox
+
+
+@dataclass
 class AnnotationState:
     """State for the annotation session."""
     pdf_path: str = ""
     elements: dict[str, StagedElement] = field(default_factory=dict)
     page_words: list[PageWords] = field(default_factory=list)
+    existing_links: list[ExistingLink] = field(default_factory=list)
     next_element_id: int = 1
     next_group_id: int = 1
+    next_link_id: int = 0
 
     def generate_element_id(self) -> str:
         """Generate a unique element ID."""
@@ -213,13 +225,21 @@ class AnnotationState:
         self.next_group_id += 1
         return id_
 
+    def generate_link_id(self) -> str:
+        """Generate a unique existing link ID."""
+        id_ = f"link_{self.next_link_id}"
+        self.next_link_id += 1
+        return id_
+
     def clear(self) -> None:
         """Clear the state for a new session."""
         self.pdf_path = ""
         self.elements.clear()
         self.page_words.clear()
+        self.existing_links.clear()
         self.next_element_id = 1
         self.next_group_id = 1
+        self.next_link_id = 0
 
 
 # Module-level state
@@ -227,17 +247,91 @@ _state = AnnotationState()
 
 
 def _ensure_initialized(pdf_path: str) -> None:
-    """Ensure state is initialized with page words."""
+    """Ensure state is initialized with page words and existing links."""
     if pdf_path != _state.pdf_path:
         _state.clear()
         _state.pdf_path = pdf_path
         _state.page_words = extract_words_flat(pdf_path)
+        _extract_existing_links(pdf_path)
+
+
+def _extract_existing_links(pdf_path: str) -> None:
+    """Extract existing link annotations from PDF and pre-stage them.
+
+    This populates _state.existing_links with ExistingLink objects and
+    creates corresponding StagedElement entries so the LLM can use
+    group_elements to nest links inside P/TD/etc.
+    """
+    with pikepdf.open(pdf_path) as pdf:
+        for page_idx, page in enumerate(pdf.pages):
+            if "/Annots" not in page:
+                continue
+
+            page_height = float(page.MediaBox[3])
+
+            for annot in page["/Annots"]:
+                if annot.get("/Subtype") != Name("/Link"):
+                    continue
+
+                # Get URI from action
+                action = annot.get("/A")
+                if not action or action.get("/S") != Name("/URI"):
+                    continue
+                uri = str(action.get("/URI", ""))
+
+                # Convert /Rect from PDF bottom-left origin to top-left origin
+                rect = annot.get("/Rect")
+                if rect:
+                    x0, y0, x1, y1 = [float(r) for r in rect]
+                    # PDF y is from bottom, convert to top-left origin
+                    bbox = [x0, page_height - y1, x1, page_height - y0]
+                else:
+                    continue  # Skip annotations without valid rect
+
+                # Derive link text from words in bbox
+                words = _get_words_in_bbox(page_idx, bbox)
+                link_text = " ".join(w["text"] for w in words) if words else uri
+
+                # Create ExistingLink
+                link_id = _state.generate_link_id()
+                existing_link = ExistingLink(
+                    id=link_id,
+                    page=page_idx,
+                    bbox=bbox,
+                    uri=uri,
+                    text=link_text,
+                )
+                _state.existing_links.append(existing_link)
+
+                # Pre-stage as StagedElement so LLM can use group_elements
+                staged = StagedElement(
+                    id=link_id,
+                    role="Link",
+                    bbox=bbox,
+                    page=page_idx,
+                    text=link_text,
+                    uri=uri,
+                )
+                _state.elements[link_id] = staged
 
 
 def _bbox_contains(outer: list[float], inner: list[float]) -> bool:
     """Check if outer bbox contains inner bbox."""
     return (outer[0] <= inner[0] and outer[1] <= inner[1] and
             outer[2] >= inner[2] and outer[3] >= inner[3])
+
+
+def _bbox_overlaps(a: list[float], b: list[float]) -> bool:
+    """Check if two bboxes overlap."""
+    return not (a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1])
+
+
+def _get_existing_links_in_bbox(page_idx: int, bbox: list[float]) -> list[ExistingLink]:
+    """Get existing link annotations that overlap with a bounding box."""
+    return [
+        link for link in _state.existing_links
+        if link.page == page_idx and _bbox_overlaps(bbox, link.bbox)
+    ]
 
 
 def _get_words_in_bbox(page_idx: int, bbox: list[float]) -> list[dict]:
@@ -329,6 +423,61 @@ async def list_page_text(args: dict[str, Any]) -> dict[str, Any]:
         y1 = max(w.bbox[3] for w in line_words)
 
         response += f"[{x0:.0f}, {y0:.0f}, {x1:.0f}, {y1:.0f}] {line_text}\n"
+
+    return {"content": [{"type": "text", "text": response}]}
+
+
+@tool(
+    "list_existing_links",
+    "List all existing link annotations extracted from the PDF. These are pre-staged "
+    "as Link elements and can be used with group_elements to nest them inside P/TD/etc.",
+    {
+        "pdf_path": str,
+        "page": int,
+    },
+)
+async def list_existing_links(args: dict[str, Any]) -> dict[str, Any]:
+    """List existing link annotations on a page.
+
+    Args:
+        args: Dictionary with:
+            - pdf_path: Path to the PDF
+            - page: Page index (0-based), or -1 for all pages
+
+    Returns:
+        List of existing links with their IDs, URIs, bboxes, and text.
+    """
+    pdf_path = args["pdf_path"]
+    page_filter = args.get("page", -1)
+
+    _ensure_initialized(pdf_path)
+
+    if not _state.existing_links:
+        return {
+            "content": [{"type": "text", "text": "No existing link annotations found in the PDF."}],
+        }
+
+    # Filter by page if specified
+    links = _state.existing_links
+    if page_filter >= 0:
+        links = [l for l in links if l.page == page_filter]
+
+    if not links:
+        return {
+            "content": [{"type": "text", "text": f"No existing link annotations on page {page_filter}."}],
+        }
+
+    response = f"Existing link annotations ({len(links)} links):\n\n"
+    for link in links:
+        bbox_str = [round(c, 1) for c in link.bbox]
+        response += f"ID: {link.id}\n"
+        response += f"  Page: {link.page}\n"
+        response += f"  Bbox: {bbox_str}\n"
+        response += f"  URI: {link.uri}\n"
+        response += f"  Text: \"{link.text}\"\n\n"
+
+    response += "Use these link IDs with group_elements to nest them inside P/TD elements.\n"
+    response += "Example: group_elements(role='P', child_ids='[\"e1\", \"link_0\"]')"
 
     return {"content": [{"type": "text", "text": response}]}
 
@@ -476,6 +625,14 @@ Word details:
 
     if len(words) > 20:
         response += f"  ... and {len(words) - 20} more words\n"
+
+    # Show existing link annotations in this region
+    links_in_region = _get_existing_links_in_bbox(page, bbox)
+    if links_in_region:
+        response += f"\nExisting link annotations in this region ({len(links_in_region)}):\n"
+        for link in links_in_region:
+            response += f"  - ID: {link.id}, URI: {link.uri}, Text: \"{link.text}\"\n"
+        response += "\nUse these link IDs with group_elements to nest them inside P/TD elements.\n"
 
     return {"content": [{"type": "text", "text": response}]}
 
@@ -1022,6 +1179,69 @@ def build_structure_tree_from_bboxes(
     return {"elements": len(all_with_mcids)}
 
 
+def attach_orphan_links(semantic_bboxes: list[SemanticBbox], orphaned_links: list[SemanticBbox]) -> int:
+    """Attach orphaned link annotations as children of containing parent elements.
+
+    Finds the nearest containing parent (P, TD, TH, LBody) based on bbox geometry
+    and attaches orphan links as children, maintaining proper tree structure.
+
+    Args:
+        semantic_bboxes: List of top-level semantic bboxes (will be modified in-place)
+        orphaned_links: List of orphaned link SemanticBbox objects
+
+    Returns:
+        Number of orphans successfully attached to parents.
+    """
+    CONTAINER_ROLES = {"P", "TD", "TH", "LBody", "LI"}
+    attached_count = 0
+
+    def find_containing_parent(
+        bboxes: list[SemanticBbox],
+        link: SemanticBbox,
+    ) -> Optional[SemanticBbox]:
+        """Find the smallest containing parent for a link."""
+        best_parent: Optional[SemanticBbox] = None
+        best_area = float("inf")
+
+        def check_bbox(bbox: SemanticBbox) -> None:
+            nonlocal best_parent, best_area
+
+            # Check if this bbox contains the link
+            if (bbox.page == link.page and
+                _bbox_contains(bbox.bbox, link.bbox) and
+                bbox.role in CONTAINER_ROLES):
+                # Compute area - prefer smaller containers
+                area = (bbox.bbox[2] - bbox.bbox[0]) * (bbox.bbox[3] - bbox.bbox[1])
+                if area < best_area:
+                    best_area = area
+                    best_parent = bbox
+
+            # Recurse into children
+            if bbox.children:
+                for child in bbox.children:
+                    check_bbox(child)
+
+        for bbox in bboxes:
+            check_bbox(bbox)
+
+        return best_parent
+
+    for link in orphaned_links:
+        parent = find_containing_parent(semantic_bboxes, link)
+        if parent:
+            # Attach as child
+            if parent.children is None:
+                parent.children = []
+            parent.children.append(link)
+            attached_count += 1
+        else:
+            # No containing parent found - add as top-level element
+            # Sort by reading order will happen after
+            semantic_bboxes.append(link)
+
+    return attached_count
+
+
 @tool(
     "finalize_document",
     "Build the structure tree and save the accessible PDF. Call this after all "
@@ -1123,10 +1343,11 @@ async def finalize_document(args: dict[str, Any]) -> dict[str, Any]:
             link_bboxes = collect_link_bboxes(semantic_bboxes)
             links_copied, links_created, orphaned_links = copy_or_create_link_annotations(source_pdf, pdf, link_bboxes)
 
-            # Add orphaned links (existing annotations not matched to semantic elements)
-            # to the semantic tree so they get structure elements, then re-sort
-            # by reading order (page, y, x)
-            semantic_bboxes.extend(orphaned_links)
+            # Attach orphaned links to their containing parent elements
+            # (P, TD, TH, LBody) based on bbox geometry
+            orphans_attached = attach_orphan_links(semantic_bboxes, orphaned_links)
+
+            # Sort top-level elements by reading order
             semantic_bboxes.sort(key=lambda b: (b.page, b.bbox[1], b.bbox[0]))
 
             # Build structure tree
@@ -1158,7 +1379,7 @@ Results:
 - Elements processed: {num_elements}
 - Top-level elements: {len(top_level_ids)}
 - MCIDs created: {total_mcids}
-- Links: {links_copied} updated, {links_created} created
+- Links: {links_copied} updated, {links_created} created, {orphans_attached} attached to parents
 - Role counts: {json.dumps(role_counts)}
 
 Verification:
