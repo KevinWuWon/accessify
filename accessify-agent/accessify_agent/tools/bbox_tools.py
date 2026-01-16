@@ -315,12 +315,6 @@ def _extract_existing_links(pdf_path: str) -> None:
                 _state.elements[link_id] = staged
 
 
-def _bbox_contains(outer: list[float], inner: list[float]) -> bool:
-    """Check if outer bbox contains inner bbox."""
-    return (outer[0] <= inner[0] and outer[1] <= inner[1] and
-            outer[2] >= inner[2] and outer[3] >= inner[3])
-
-
 def _bbox_overlaps(a: list[float], b: list[float]) -> bool:
     """Check if two bboxes overlap."""
     return not (a[2] < b[0] or b[2] < a[0] or a[3] < b[1] or b[3] < a[1])
@@ -1179,69 +1173,6 @@ def build_structure_tree_from_bboxes(
     return {"elements": len(all_with_mcids)}
 
 
-def attach_orphan_links(semantic_bboxes: list[SemanticBbox], orphaned_links: list[SemanticBbox]) -> int:
-    """Attach orphaned link annotations as children of containing parent elements.
-
-    Finds the nearest containing parent (P, TD, TH, LBody) based on bbox geometry
-    and attaches orphan links as children, maintaining proper tree structure.
-
-    Args:
-        semantic_bboxes: List of top-level semantic bboxes (will be modified in-place)
-        orphaned_links: List of orphaned link SemanticBbox objects
-
-    Returns:
-        Number of orphans successfully attached to parents.
-    """
-    CONTAINER_ROLES = {"P", "TD", "TH", "LBody", "LI"}
-    attached_count = 0
-
-    def find_containing_parent(
-        bboxes: list[SemanticBbox],
-        link: SemanticBbox,
-    ) -> Optional[SemanticBbox]:
-        """Find the smallest containing parent for a link."""
-        best_parent: Optional[SemanticBbox] = None
-        best_area = float("inf")
-
-        def check_bbox(bbox: SemanticBbox) -> None:
-            nonlocal best_parent, best_area
-
-            # Check if this bbox contains the link
-            if (bbox.page == link.page and
-                _bbox_contains(bbox.bbox, link.bbox) and
-                bbox.role in CONTAINER_ROLES):
-                # Compute area - prefer smaller containers
-                area = (bbox.bbox[2] - bbox.bbox[0]) * (bbox.bbox[3] - bbox.bbox[1])
-                if area < best_area:
-                    best_area = area
-                    best_parent = bbox
-
-            # Recurse into children
-            if bbox.children:
-                for child in bbox.children:
-                    check_bbox(child)
-
-        for bbox in bboxes:
-            check_bbox(bbox)
-
-        return best_parent
-
-    for link in orphaned_links:
-        parent = find_containing_parent(semantic_bboxes, link)
-        if parent:
-            # Attach as child
-            if parent.children is None:
-                parent.children = []
-            parent.children.append(link)
-            attached_count += 1
-        else:
-            # No containing parent found - add as top-level element
-            # Sort by reading order will happen after
-            semantic_bboxes.append(link)
-
-    return attached_count
-
-
 @tool(
     "finalize_document",
     "Build the structure tree and save the accessible PDF. Call this after all "
@@ -1339,16 +1270,10 @@ async def finalize_document(args: dict[str, Any]) -> dict[str, Any]:
                     )
                     total_mcids += len(mcid_map)
 
-            # Copy existing link annotations or create new ones
+            # Update existing link annotations with accessibility attributes
+            # Links are pre-staged at init, so all should be in semantic_bboxes
             link_bboxes = collect_link_bboxes(semantic_bboxes)
-            links_copied, links_created, orphaned_links = copy_or_create_link_annotations(source_pdf, pdf, link_bboxes)
-
-            # Attach orphaned links to their containing parent elements
-            # (P, TD, TH, LBody) based on bbox geometry
-            orphans_attached = attach_orphan_links(semantic_bboxes, orphaned_links)
-
-            # Sort top-level elements by reading order
-            semantic_bboxes.sort(key=lambda b: (b.page, b.bbox[1], b.bbox[0]))
+            links_updated, links_created, _ = copy_or_create_link_annotations(source_pdf, pdf, link_bboxes)
 
             # Build structure tree
             build_structure_tree_from_bboxes(pdf, semantic_bboxes, title, author, lang)
@@ -1379,7 +1304,7 @@ Results:
 - Elements processed: {num_elements}
 - Top-level elements: {len(top_level_ids)}
 - MCIDs created: {total_mcids}
-- Links: {links_copied} updated, {links_created} created, {orphans_attached} attached to parents
+- Links: {links_updated} updated, {links_created} created
 - Role counts: {json.dumps(role_counts)}
 
 Verification:
