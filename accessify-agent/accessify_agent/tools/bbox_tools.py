@@ -1,11 +1,14 @@
-"""Iterative bbox annotation tools for building accessible PDFs.
+"""Efficient batch annotation tools for building accessible PDFs.
 
-Five tools for vision-first, feedback-driven annotation:
-1. preview_bbox - See what content is captured in a bbox
-2. snap_bbox - Tighten a bbox to exactly fit its contents
-3. apply_bbox - Stage an annotation for a leaf element, returns an ID
-4. group_elements - Group IDs together to form containers
-5. finalize_document - Build structure tree and save PDF
+Tools for high-throughput PDF accessibility annotation:
+1. list_page_text - List all text on a page with bboxes
+2. list_existing_links - List pre-staged link annotations
+3. detect_tables - Auto-detect tables with cell bboxes and role suggestions
+4. apply_bbox - Stage a single annotation (prefer batch_apply_bboxes)
+5. batch_apply_bboxes - Stage multiple annotations at once (PREFERRED)
+6. group_elements - Create a single group (prefer batch_group_elements)
+7. batch_group_elements - Create multiple groups at once (PREFERRED)
+8. finalize_document - Build structure tree and save PDF
 """
 
 from __future__ import annotations
@@ -569,122 +572,6 @@ async def detect_tables(args: dict[str, Any]) -> dict[str, Any]:
 
 
 @tool(
-    "preview_bbox",
-    "See what text content is captured in a bounding box. Use this to verify your bbox "
-    "coordinates capture the intended content before applying an annotation.",
-    {
-        "pdf_path": str,
-        "page": int,
-        "bbox": str,
-    },
-)
-async def preview_bbox(args: dict[str, Any]) -> dict[str, Any]:
-    """Preview content within a bounding box.
-
-    Args:
-        args: Dictionary with:
-            - pdf_path: Path to the PDF (required on first call, optional after)
-            - page: Page index (0-based)
-            - bbox: JSON string of [x0, y0, x1, y1] coordinates
-
-    Returns:
-        Text content and word details within the bbox.
-    """
-    pdf_path = args["pdf_path"]
-    page = args["page"]
-    bbox = json.loads(args["bbox"])
-
-    _ensure_initialized(pdf_path)
-
-    words = _get_words_in_bbox(page, bbox)
-
-    if not words:
-        return {
-            "content": [{
-                "type": "text",
-                "text": f"No text found in bbox {bbox} on page {page}. Try expanding the box.",
-            }]
-        }
-
-    # Build response
-    text = " ".join(w["text"] for w in words)
-    response = f"""Captured {len(words)} words:
-
-Text: "{text}"
-
-Word details:
-"""
-    for w in words[:20]:  # Limit to first 20 for readability
-        response += f"  - \"{w['text']}\" at {[round(c, 1) for c in w['bbox']]}\n"
-
-    if len(words) > 20:
-        response += f"  ... and {len(words) - 20} more words\n"
-
-    # Show existing link annotations in this region
-    links_in_region = _get_existing_links_in_bbox(page, bbox)
-    if links_in_region:
-        response += f"\nExisting link annotations in this region ({len(links_in_region)}):\n"
-        for link in links_in_region:
-            response += f"  - ID: {link.id}, URI: {link.uri}, Text: \"{link.text}\"\n"
-        response += "\nUse these link IDs with group_elements to nest them inside P/TD elements.\n"
-
-    return {"content": [{"type": "text", "text": response}]}
-
-
-@tool(
-    "snap_bbox",
-    "Get tight coordinates that exactly fit the content within a bounding box. "
-    "Call this after preview_bbox confirms the right content is captured.",
-    {
-        "page": int,
-        "bbox": str,
-    },
-)
-async def snap_bbox(args: dict[str, Any]) -> dict[str, Any]:
-    """Snap a bbox to tightly fit its contents.
-
-    Args:
-        args: Dictionary with:
-            - page: Page index (0-based)
-            - bbox: JSON string of [x0, y0, x1, y1] coordinates
-
-    Returns:
-        Tightened bbox coordinates.
-    """
-    page = args["page"]
-    bbox = json.loads(args["bbox"])
-
-    if not _state.pdf_path:
-        return {
-            "content": [{"type": "text", "text": "No PDF initialized. Call preview_bbox first with pdf_path."}],
-            "is_error": True,
-        }
-
-    words = _get_words_in_bbox(page, bbox)
-
-    if not words:
-        return {
-            "content": [{
-                "type": "text",
-                "text": f"No text found in bbox {bbox} on page {page}. Cannot snap.",
-            }],
-            "is_error": True,
-        }
-
-    tight = _compute_tight_bbox(words)
-    text = " ".join(w["text"] for w in words)
-
-    response = f"""Snapped bbox:
-
-Original: {[round(c, 1) for c in bbox]}
-Snapped:  {[round(c, 1) for c in tight]}
-
-Content: "{text}" ({len(words)} words)"""
-
-    return {"content": [{"type": "text", "text": response}]}
-
-
-@tool(
     "apply_bbox",
     "Apply an accessibility annotation to a leaf element. Returns an ID that can be "
     "used with group_elements to build containers. Only use for leaf roles: H1-H6, P, "
@@ -772,6 +659,102 @@ Text: "{text or '(no text)'}"
     if role == "TH":
         response += f"Scope: {args.get('scope', '(not set)')}\n"
 
+    response += f"\nTotal staged elements: {len(_state.elements)}"
+
+    return {"content": [{"type": "text", "text": response}]}
+
+
+@tool(
+    "batch_apply_bboxes",
+    "Apply multiple accessibility annotations at once. Much more efficient than calling "
+    "apply_bbox repeatedly. Returns a list of IDs for use with batch_group_elements.",
+    {
+        "annotations": str,
+    },
+)
+async def batch_apply_bboxes(args: dict[str, Any]) -> dict[str, Any]:
+    """Apply multiple annotations in a single call.
+
+    Args:
+        args: Dictionary with:
+            - annotations: JSON array of annotation objects, each with:
+                - page: Page index (0-based)
+                - bbox: [x0, y0, x1, y1] coordinates
+                - role: Semantic role (H1-H6, P, TH, TD, LI, Figure, Link)
+                - alt: Alt text for Figure (optional)
+                - uri: URL for Link (optional)
+                - scope: "Column" or "Row" for TH (optional)
+                - colspan: Column span for TH/TD (optional, default 1)
+                - rowspan: Row span for TH/TD (optional, default 1)
+
+    Returns:
+        List of element IDs in the same order as input.
+    """
+    annotations = json.loads(args["annotations"])
+
+    if not _state.pdf_path:
+        return {
+            "content": [{"type": "text", "text": "No PDF initialized. Call list_page_text first."}],
+            "is_error": True,
+        }
+
+    if not annotations:
+        return {
+            "content": [{"type": "text", "text": "No annotations provided."}],
+            "is_error": True,
+        }
+
+    leaf_roles = {"H1", "H2", "H3", "H4", "H5", "H6", "P", "TH", "TD", "LI", "Figure", "Link"}
+
+    results = []
+    errors = []
+
+    for i, ann in enumerate(annotations):
+        page = ann.get("page", 0)
+        bbox = ann.get("bbox", [])
+        role = ann.get("role", "")
+
+        if role not in leaf_roles:
+            errors.append(f"[{i}] Role '{role}' is not a leaf role")
+            continue
+
+        if len(bbox) != 4:
+            errors.append(f"[{i}] Invalid bbox: {bbox}")
+            continue
+
+        words = _get_words_in_bbox(page, bbox)
+        text = " ".join(w["text"] for w in words) if words else None
+
+        elem_id = _state.generate_element_id()
+        elem = StagedElement(
+            id=elem_id,
+            role=role,
+            bbox=bbox,
+            page=page,
+            text=text,
+            alt=ann.get("alt"),
+            uri=ann.get("uri"),
+            scope=ann.get("scope"),
+            colspan=ann.get("colspan", 1),
+            rowspan=ann.get("rowspan", 1),
+        )
+        _state.elements[elem_id] = elem
+        results.append({
+            "id": elem_id,
+            "role": role,
+            "text": text[:50] + "..." if text and len(text) > 50 else text,
+        })
+
+    response = f"Applied {len(results)} annotations:\n\n"
+    for r in results:
+        response += f"  {r['id']}: {r['role']} - \"{r['text'] or '(no text)'}\"\n"
+
+    if errors:
+        response += f"\nErrors ({len(errors)}):\n"
+        for e in errors:
+            response += f"  {e}\n"
+
+    response += f"\nIDs: {json.dumps([r['id'] for r in results])}"
     response += f"\nTotal staged elements: {len(_state.elements)}"
 
     return {"content": [{"type": "text", "text": response}]}
@@ -882,6 +865,115 @@ Page: {page}
     if summary:
         response += f"Summary: {summary}\n"
 
+    response += f"\nTotal staged elements: {len(_state.elements)}"
+
+    return {"content": [{"type": "text", "text": response}]}
+
+
+@tool(
+    "batch_group_elements",
+    "Group multiple sets of elements at once. Much more efficient than calling "
+    "group_elements repeatedly. Returns a list of group IDs.",
+    {
+        "groups": str,
+    },
+)
+async def batch_group_elements(args: dict[str, Any]) -> dict[str, Any]:
+    """Group multiple sets of elements in a single call.
+
+    Args:
+        args: Dictionary with:
+            - groups: JSON array of group objects, each with:
+                - role: Container role (Table, TR, L)
+                - child_ids: Array of element/group IDs
+                - summary: Table summary (optional, for Table role)
+
+    Returns:
+        List of group IDs in the same order as input.
+    """
+    groups = json.loads(args["groups"])
+
+    if not _state.pdf_path:
+        return {
+            "content": [{"type": "text", "text": "No PDF initialized. Call list_page_text first."}],
+            "is_error": True,
+        }
+
+    if not groups:
+        return {
+            "content": [{"type": "text", "text": "No groups provided."}],
+            "is_error": True,
+        }
+
+    container_roles = {"Table", "TR", "L"}
+    results = []
+    errors = []
+
+    for i, grp in enumerate(groups):
+        role = grp.get("role", "")
+        child_ids = grp.get("child_ids", [])
+        summary = grp.get("summary")
+
+        if role not in container_roles:
+            errors.append(f"[{i}] Role '{role}' is not a container role")
+            continue
+
+        # Validate all child IDs exist
+        missing = [cid for cid in child_ids if cid not in _state.elements]
+        if missing:
+            errors.append(f"[{i}] Unknown element IDs: {missing}")
+            continue
+
+        # Get children and compute bbox
+        children = [_state.elements[cid] for cid in child_ids]
+
+        # Verify all children are on the same page
+        pages = set(c.page for c in children)
+        if len(pages) > 1:
+            errors.append(f"[{i}] Children span multiple pages {pages}")
+            continue
+
+        page = children[0].page
+
+        # Compute union bbox
+        x0 = min(c.bbox[0] for c in children)
+        y0 = min(c.bbox[1] for c in children)
+        x1 = max(c.bbox[2] for c in children)
+        y1 = max(c.bbox[3] for c in children)
+        bbox = [x0, y0, x1, y1]
+
+        # Assign row/col for table cells if this is a TR
+        if role == "TR":
+            for j, cid in enumerate(child_ids):
+                _state.elements[cid].col = j
+
+        # Create group element
+        group_id = _state.generate_group_id()
+        elem = StagedElement(
+            id=group_id,
+            role=role,
+            bbox=bbox,
+            page=page,
+            children=child_ids,
+            summary=summary,
+        )
+        _state.elements[group_id] = elem
+        results.append({
+            "id": group_id,
+            "role": role,
+            "children_count": len(child_ids),
+        })
+
+    response = f"Created {len(results)} groups:\n\n"
+    for r in results:
+        response += f"  {r['id']}: {r['role']} ({r['children_count']} children)\n"
+
+    if errors:
+        response += f"\nErrors ({len(errors)}):\n"
+        for e in errors:
+            response += f"  {e}\n"
+
+    response += f"\nIDs: {json.dumps([r['id'] for r in results])}"
     response += f"\nTotal staged elements: {len(_state.elements)}"
 
     return {"content": [{"type": "text", "text": response}]}

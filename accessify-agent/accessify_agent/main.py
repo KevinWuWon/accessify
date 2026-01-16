@@ -34,11 +34,12 @@ import pdfplumber
 
 from .tools import (
     list_page_text,
+    list_existing_links,
     detect_tables,
-    preview_bbox,
-    snap_bbox,
     apply_bbox,
+    batch_apply_bboxes,
     group_elements,
+    batch_group_elements,
     finalize_document,
 )
 
@@ -50,70 +51,63 @@ SYSTEM_PROMPT = """You are an accessibility specialist. Convert a PDF into an ac
 ## Tools
 
 1. **list_page_text(pdf_path, page)** - List ALL text on a page with exact bounding boxes
-2. **detect_tables(pdf_path, page)** - Auto-detect tables and get exact cell bboxes. USE THIS FOR TABLES!
-3. **preview_bbox(pdf_path, page, bbox)** - Verify what text is in a specific bounding box
-4. **snap_bbox(page, bbox)** - Get tight coordinates that exactly fit the content
-5. **apply_bbox(page, bbox, role, ...)** - Annotate a leaf element, returns an ID
-6. **group_elements(role, child_ids, ...)** - Group IDs into containers (Table, TR, L)
-7. **finalize_document(output_path, title, author, lang)** - Build the accessible PDF
+2. **list_existing_links(pdf_path, page)** - List pre-staged link annotations (use their IDs in group_elements)
+3. **detect_tables(pdf_path, page)** - Auto-detect tables with exact cell bboxes and role suggestions
+4. **batch_apply_bboxes(annotations)** - Annotate multiple elements at once (PREFERRED - use this!)
+5. **batch_group_elements(groups)** - Create multiple groups at once (PREFERRED - use this!)
+6. **apply_bbox(page, bbox, role, ...)** - Annotate a single leaf element (use batch_apply_bboxes instead)
+7. **group_elements(role, child_ids, ...)** - Create a single group (use batch_group_elements instead)
+8. **finalize_document(output_path, title, author, lang)** - Build the accessible PDF
 
 ## Workflow
 
 1. **View the PDF** using `Read` tool to understand its visual structure
-2. **Plan the tree**: Identify what elements exist (headings, paragraphs, lists, tables, figures) and their hierarchy
+2. **Plan the tree**: Identify headings, paragraphs, lists, tables, figures
 3. **Get coordinates**:
-   - Call `list_page_text` for regular text elements
-   - Call `detect_tables` to get exact table cell bboxes - this is much easier than finding cell bboxes manually!
-4. **Annotate leaves**: Use `apply_bbox` with the exact coordinates - save returned IDs
-5. **Build containers**: Group elements bottom-up with `group_elements`:
-   - TH/TD cells → TR rows → Table
-   - LI items → L list
+   - Call `list_page_text` for text element coordinates
+   - Call `detect_tables` for exact table cell bboxes with role suggestions
+   - Call `list_existing_links` to find pre-staged link IDs
+4. **Annotate in batches**: Use `batch_apply_bboxes` with all elements at once
+5. **Group in batches**: Use `batch_group_elements` for all containers at once
 6. **Finalize**: Call `finalize_document` to create the accessible PDF
 
-## Bounding Box Format
+## EFFICIENCY RULES - CRITICAL!
 
-Bbox is `[x0, y0, x1, y1]` in points (72 points = 1 inch):
-- x0, y0 = top-left corner
-- x1, y1 = bottom-right corner
+1. **USE BATCH TOOLS**: Always prefer batch_apply_bboxes and batch_group_elements
+2. **Trust the coordinates**: Use bboxes from list_page_text and detect_tables directly - no verification needed
+3. **Use detect_tables output**: It gives you exact cell bboxes AND tells you which are headers
+4. **Minimize tool calls**: Batch everything together
 
-## Example: Annotating a Table
+## Example: Efficient Table Annotation
 
 ```
-# Use detect_tables to get exact cell bboxes - IT TELLS YOU WHICH CELLS ARE ROW HEADERS!
-detect_tables("doc.pdf", 0) → Shows exact bboxes with TH/TD suggestions
+# 1. Get table structure (one call)
+detect_tables("doc.pdf", 0)
+# Returns exact cell bboxes with TH/TD suggestions
 
-# Example output for a schedule table:
-# Row 0:
-#   [0] TH scope="Column": [72, 100, 120, 120] "Week"
-#   [1] TH scope="Column": [120, 100, 250, 120] "Topic"
-# Row 1:
-#   [0] TH scope="Row": [72, 120, 120, 140] "1"      ← Row header!
-#   [1] TD: [120, 120, 250, 140] "Introduction"
-# Row 2:
-#   [0] TH scope="Row": [72, 140, 120, 160] "2"      ← Row header!
-#   [1] TD: [120, 140, 250, 160] "Kinematics"
-# Note: First column appears to be row headers (use TH with scope="Row")
+# 2. Annotate ALL cells at once (one call)
+batch_apply_bboxes([
+    {"page": 0, "bbox": [72, 100, 120, 120], "role": "TH", "scope": "Column"},
+    {"page": 0, "bbox": [120, 100, 250, 120], "role": "TH", "scope": "Column"},
+    {"page": 0, "bbox": [72, 120, 120, 140], "role": "TH", "scope": "Row"},
+    {"page": 0, "bbox": [120, 120, 250, 140], "role": "TD"},
+    {"page": 0, "bbox": [72, 140, 120, 160], "role": "TH", "scope": "Row"},
+    {"page": 0, "bbox": [120, 140, 250, 160], "role": "TD"}
+])
+# Returns: ["e1", "e2", "e3", "e4", "e5", "e6"]
 
-# Follow the tool's suggestions exactly:
-apply_bbox(0, [72, 100, 120, 120], "TH", scope="Column") → "e1"
-apply_bbox(0, [120, 100, 250, 120], "TH", scope="Column") → "e2"
-apply_bbox(0, [72, 120, 120, 140], "TH", scope="Row") → "e3"   # Row header!
-apply_bbox(0, [120, 120, 250, 140], "TD") → "e4"
-apply_bbox(0, [72, 140, 120, 160], "TH", scope="Row") → "e5"   # Row header!
-apply_bbox(0, [120, 140, 250, 160], "TD") → "e6"
-
-# Group cells into rows
-group_elements("TR", ["e1", "e2"]) → "g1"
-group_elements("TR", ["e3", "e4"]) → "g2"
-group_elements("TR", ["e5", "e6"]) → "g3"
-
-# Group rows into table
-group_elements("Table", ["g1", "g2", "g3"], summary="Weekly schedule") → "g4"
+# 3. Create ALL groups at once (one call)
+batch_group_elements([
+    {"role": "TR", "child_ids": ["e1", "e2"]},
+    {"role": "TR", "child_ids": ["e3", "e4"]},
+    {"role": "TR", "child_ids": ["e5", "e6"]},
+    {"role": "Table", "child_ids": ["g1", "g2", "g3"], "summary": "Schedule"}
+])
 ```
 
 ## Semantic Roles
 
-**Leaf roles** (use with apply_bbox):
+**Leaf roles** (use with batch_apply_bboxes):
 - **H1-H6**: Headings (one H1 per document, no skipped levels)
 - **P**: Paragraphs
 - **TH**: Table header cell (add scope="Column" or scope="Row")
@@ -122,7 +116,7 @@ group_elements("Table", ["g1", "g2", "g3"], summary="Weekly schedule") → "g4"
 - **Figure**: Image (add alt="description")
 - **Link**: Hyperlink (add uri="https://...")
 
-**Container roles** (use with group_elements):
+**Container roles** (use with batch_group_elements):
 - **Table**: Groups TR rows (add summary="...")
 - **TR**: Groups TH/TD cells
 - **L**: Groups LI items
@@ -133,12 +127,11 @@ group_elements("Table", ["g1", "g2", "g3"], summary="Weekly schedule") → "g4"
 2. **No skipped heading levels** - H1→H2→H3, not H1→H3
 3. **Every Figure needs alt text** - Descriptive, not just "image"
 4. **TH cells need scope** - "Column" for column headers, "Row" for row headers
-5. **Row headers are common**: Tables often have BOTH column headers (first row, Scope="Column") AND row headers (first column of data rows, Scope="Row"). If the first column identifies what each row is about (e.g., "Week 1", "Monday", "Product A"), use TH with Scope="Row"
+5. **Row headers are common**: First column often identifies rows (e.g., "Week 1") - use TH with scope="Row"
 6. **Annotate in reading order** - Top-to-bottom, left-to-right
 7. **Cover all content** - Every meaningful element needs annotation
 8. **Skip artifacts** - Page numbers, headers/footers, decorative elements
-
-Report progress as you work through the document.
+9. **Use existing links**: Call list_existing_links and use those IDs with group_elements to nest links in P/TD
 """
 
 
@@ -166,14 +159,24 @@ async def make_pdf_accessible(input_pdf: str, output_pdf: str | None = None) -> 
     print(f"Output: {output_path}")
     print()
 
-    tools = [list_page_text, detect_tables, preview_bbox, snap_bbox, apply_bbox, group_elements, finalize_document]
+    tools = [
+        list_page_text,
+        list_existing_links,
+        detect_tables,
+        apply_bbox,
+        batch_apply_bboxes,
+        group_elements,
+        batch_group_elements,
+        finalize_document,
+    ]
     allowed_tools = [
         "mcp__accessify__list_page_text",
+        "mcp__accessify__list_existing_links",
         "mcp__accessify__detect_tables",
-        "mcp__accessify__preview_bbox",
-        "mcp__accessify__snap_bbox",
         "mcp__accessify__apply_bbox",
+        "mcp__accessify__batch_apply_bboxes",
         "mcp__accessify__group_elements",
+        "mcp__accessify__batch_group_elements",
         "mcp__accessify__finalize_document",
         "Read",  # Built-in tool for PDF visual analysis
     ]
@@ -248,6 +251,16 @@ Start by reading the PDF visually to understand its structure, then plan your an
                 result["duration_ms"] = message.duration_ms
                 result["num_turns"] = message.num_turns
                 result["total_cost_usd"] = message.total_cost_usd
+                if message.usage:
+                    result["usage"] = message.usage
+                    # Check for prompt caching
+                    cache_read = message.usage.get("cache_read_input_tokens", 0)
+                    cache_create = message.usage.get("cache_creation_input_tokens", 0)
+                    if cache_read or cache_create:
+                        print(f"\n📦 Prompt caching: {cache_read} read, {cache_create} created")
+                    else:
+                        print(f"\n⚠️  No prompt caching detected")
+                    print(f"Token usage: {message.usage}")
                 if message.result:
                     result["final_result"] = message.result
 
