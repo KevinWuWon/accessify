@@ -620,7 +620,8 @@ def inject_mcids_by_bbox(
 
         # Skip MCID assignment for container roles - they don't get marked content
         # Only process their children recursively
-        if bbox_elem.role in container_roles:
+        # P with children should also be treated as a container (for paragraphs with embedded links)
+        if bbox_elem.role in container_roles or (bbox_elem.role == "P" and bbox_elem.children):
             if bbox_elem.children:
                 for child in bbox_elem.children:
                     process_bbox(child, idx_prefix)

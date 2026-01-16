@@ -131,7 +131,31 @@ batch_group_elements([
 6. **Annotate in reading order** - Top-to-bottom, left-to-right
 7. **Cover all content** - Every meaningful element needs annotation
 8. **Skip artifacts** - Page numbers, headers/footers, decorative elements
-9. **Use existing links**: Call list_existing_links and use those IDs with group_elements to nest links in P/TD
+9. **CRITICAL - Links in paragraphs**: When a link appears within a paragraph, the Link MUST be nested INSIDE a P element (not as a sibling). Call list_existing_links to get pre-staged link IDs, then use group_elements to create a P that contains those link IDs as children.
+
+## Example: Link Inside a Paragraph
+
+When you see text like "The textbook is Introduction to Physics, Second Edition, authored by..." where the book title is a link:
+
+```
+# 1. Get existing links
+list_existing_links("doc.pdf", 0)
+# Returns: link_0 with text "Introduction to Physics, Second Edition"
+
+# 2. Annotate the paragraph text EXCLUDING the link text
+# The link text already has its own bbox from the link annotation
+batch_apply_bboxes([
+    {"page": 0, "bbox": [72, 225, 230, 240], "role": "P"}  # "The textbook is"
+    # Note: Don't annotate the link text separately - it's handled by link_0
+])
+# Returns: ["e1"]
+
+# 3. Group the P text and Link together into a P container
+group_elements(role="P", child_ids='["e1", "link_0"]')
+# Creates: P containing [text, Link] - proper nesting!
+```
+
+This ensures the Link is nested inside P, not a sibling. Screen readers need this structure.
 """
 
 

@@ -793,7 +793,8 @@ async def group_elements(args: dict[str, Any]) -> dict[str, Any]:
         }
 
     # Validate role is a container role
-    container_roles = {"Table", "TR", "L"}
+    # P is included to allow nesting Link elements inside paragraphs
+    container_roles = {"Table", "TR", "L", "P"}
     if role not in container_roles:
         return {
             "content": [{
@@ -905,7 +906,8 @@ async def batch_group_elements(args: dict[str, Any]) -> dict[str, Any]:
             "is_error": True,
         }
 
-    container_roles = {"Table", "TR", "L"}
+    # P is included to allow nesting Link elements inside paragraphs
+    container_roles = {"Table", "TR", "L", "P"}
     results = []
     errors = []
 
@@ -1064,7 +1066,17 @@ def build_structure_tree_from_bboxes(
                 "/Pg": pdf.pages[bbox.page].obj,
                 "/Obj": bbox.link_annot_ref,
             })
-            struct_elem["/K"] = objr
+            # If Link has MCID (for link text), create Array with both OBJR and MCR
+            # Ground truth shows Link /K = [OBJR, MCR] for proper accessibility
+            if bbox.mcid is not None:
+                mcr = Dictionary({
+                    "/Type": Name("/MCR"),
+                    "/Pg": pdf.pages[bbox.page].obj,
+                    "/MCID": bbox.mcid,
+                })
+                struct_elem["/K"] = Array([objr, mcr])
+            else:
+                struct_elem["/K"] = objr
             # Add alt text for accessibility
             alt_text = bbox.text or bbox.uri or "Link"
             struct_elem["/Alt"] = String(alt_text)
