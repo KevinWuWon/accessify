@@ -730,6 +730,67 @@
         .bead-rect {
             color: var(--text-muted);
         }
+
+        /* Artifacts panel */
+        .artifacts-panel {
+            padding: 12px 16px;
+        }
+
+        .artifacts-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .artifact-card {
+            background: var(--bg-subtle);
+            border: 1px solid var(--border-light);
+            border-radius: 6px;
+            padding: 10px 12px;
+        }
+
+        .artifact-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+        }
+
+        .artifact-type {
+            font-family: var(--font-mono);
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--tag-mcr);
+        }
+
+        .artifact-page {
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        .artifact-details {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+
+        .artifact-row {
+            display: flex;
+            gap: 8px;
+            font-size: 11px;
+        }
+
+        .artifact-label {
+            font-family: var(--font-mono);
+            color: var(--text-secondary);
+            flex-shrink: 0;
+        }
+
+        .artifact-value {
+            font-family: var(--font-mono);
+            color: var(--text-primary);
+            word-break: break-word;
+        }
     </style>
 </head>
 <body>
@@ -781,6 +842,9 @@
                         </button>
                         <button class="tree-tab" :class="{ active: activeTreeTab === 'threads' }" @click="activeTreeTab = 'threads'">
                             Threads
+                        </button>
+                        <button class="tree-tab" :class="{ active: activeTreeTab === 'artifacts' }" @click="activeTreeTab = 'artifacts'">
+                            Artifacts
                         </button>
                     </div>
                 </div>
@@ -919,7 +983,7 @@
                                 <div class="annotation-details">
                                     <div v-if="annot.rect" class="annotation-row">
                                         <span class="annotation-label">rect:</span>
-                                        <span class="annotation-value">[{{ annot.rect.map(v => v.toFixed(2)).join(', ') }}]</span>
+                                        <span class="annotation-value">[{{ annot.rect.map(v => Number(v).toFixed(2)).join(', ') }}]</span>
                                     </div>
                                     <div v-if="annot.contents" class="annotation-row">
                                         <span class="annotation-label">contents:</span>
@@ -971,9 +1035,35 @@
                                             <span class="bead-number">{{ beadIndex + 1 }}.</span>
                                             <span class="bead-page">Page {{ bead.page || '?' }}</span>
                                             <span v-if="bead.rect" class="bead-rect">
-                                                [{{ bead.rect.map(v => v.toFixed(1)).join(', ') }}]
+                                                [{{ bead.rect.map(v => Number(v).toFixed(1)).join(', ') }}]
                                             </span>
                                         </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Artifacts -->
+                    <div v-show="activeTreeTab === 'artifacts'" class="artifacts-panel">
+                        <div v-if="!data.artifacts || data.artifacts.length === 0" class="empty-state">
+                            <h3>No Artifacts</h3>
+                            <p>This PDF has no artifacts (non-content items excluded from reading order).</p>
+                        </div>
+                        <div v-else class="artifacts-list">
+                            <div v-for="(artifact, index) in data.artifacts" :key="index" class="artifact-card">
+                                <div class="artifact-header">
+                                    <span class="artifact-type">{{ artifact.artifactType || 'Unknown' }}</span>
+                                    <span class="artifact-page">Page {{ artifact.page }}</span>
+                                </div>
+                                <div class="artifact-details">
+                                    <div v-if="artifact.rect" class="artifact-row">
+                                        <span class="artifact-label">rect:</span>
+                                        <span class="artifact-value">[{{ artifact.rect.map(v => Number(v).toFixed(2)).join(', ') }}]</span>
+                                    </div>
+                                    <div v-if="artifact.text" class="artifact-row">
+                                        <span class="artifact-label">text:</span>
+                                        <span class="artifact-value">"{{ artifact.text }}"</span>
                                     </div>
                                 </div>
                             </div>
@@ -1243,7 +1333,8 @@
                     metadata: 'Metadata',
                     bookmarks: 'Bookmarks',
                     annotations: 'Annotations',
-                    threads: 'Article Threads'
+                    threads: 'Article Threads',
+                    artifacts: 'Artifacts'
                 };
 
                 // Format metadata value for display

@@ -11,6 +11,7 @@ import pikepdf
 
 from viz_extraction import (
     extract_annotations,
+    extract_artifacts,
     extract_article_threads,
     extract_bookmarks,
     extract_for_visualization,
@@ -75,6 +76,8 @@ Examples:
             annotations = extract_annotations(pdf)
             article_threads = extract_article_threads(pdf)
 
+        artifacts = extract_artifacts(args.input_pdf)
+
         text_output = format_structure_tree_text(
             structure_tree,
             struct_root_metadata,
@@ -83,6 +86,7 @@ Examples:
             bookmarks=bookmarks,
             annotations=annotations,
             article_threads=article_threads,
+            artifacts=artifacts,
         )
 
         if args.output == "-":

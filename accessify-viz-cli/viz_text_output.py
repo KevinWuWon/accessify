@@ -383,6 +383,7 @@ def format_structure_tree_text(
     bookmarks: list[dict] | None = None,
     annotations: list[dict] | None = None,
     article_threads: list[dict] | None = None,
+    artifacts: list[dict] | None = None,
 ) -> str:
     """Format the complete structure tree as text."""
     lines = []
@@ -420,6 +421,11 @@ def format_structure_tree_text(
     # Article Threads
     if article_threads is not None:
         lines.append(format_article_threads(article_threads))
+        lines.append("")
+
+    # Artifacts
+    if artifacts is not None:
+        lines.append(format_artifacts(artifacts))
         lines.append("")
 
     # Structure tree
